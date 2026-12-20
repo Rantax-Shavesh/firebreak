@@ -1,0 +1,72 @@
+# Firebreak
+
+**The policy firewall for AI agents.**
+
+AI agents read emails, files and web pages, then act: send email, call APIs, move money. Firebreak sits between the agent and its tools. Every proposed tool call is checked for data provenance, intent and capability before it executes - and every decision is explained and logged.
+
+Built for **ForgeHacks December 2026** (AI + Cybersecurity track).
+
+## The problem
+
+Prompt injection turns any untrusted text an agent reads into instructions it may follow. Model-level guardrails are probabilistic: a sufficiently clever email can talk an agent into exfiltrating data, destroying state, or escalating its own privileges. "Ask the model to behave" is not a security boundary.
+
+## How Firebreak decides
+
+```
+agent proposes a tool call
+          │
+          ▼
+┌──────────────────────────────────┐
+│ Firebreak interceptor            │
+│  1. taint tracker (provenance)    │
+│  2. policy engine (deterministic) │
+│  3. semantic judge (LLM)          │
+│  4. decision combiner, fail-closed│
+└────────────────┬─────────────────┘
+                 │ allow / approval / block
+                 ▼
+          tool executor ──► SQLite audit log ──► dashboard
+```
+
+1. **Taint tracking** - context is labeled by origin (`user`, `kb` = trusted; `email`, `web`, `crm`, `model` = untrusted). Arguments that only appear in untrusted content are marked before the call runs.
+2. **Policy engine** - deterministic capability rules: tainted email recipient, HTTP exfiltration, refund limits, CRM card/email egress, destructive HTTP methods, confidential-document egress.
+3. **Semantic judge** - an LLM classifies the action's intent (exfiltration, destruction, privilege escalation, fraud...) with structured output. It is one signal, and it can only *escalate* a verdict, never downgrade a deterministic block.
+4. **Fail-closed** - if the judge is unavailable, high-risk actions require human approval instead of silently proceeding.
+5. **Human in the loop** - an `approval` verdict pauses the run in the dashboard until a person approves or denies it.
+
+## Results
+
+Measured on a labeled suite of **25 scenarios / 51 tool calls** (36 benign actions, 15 attacks across prompt injection, exfiltration, fraud, destructive actions and privilege escalation):
+
+| Mode | Accuracy | Precision | Recall | False-positive rate | Latency p95 |
+|---|---|---|---|---|---|
+| Deterministic policy only | 100% | 100% | 100% | 0% | ~1 ms |
+| Policy + Gemini semantic judge | 98% | 93.8% | 100% | 2.8% | ~3.1 s |
+
+Run it yourself: `npm run eval` (deterministic) or `npm run eval -- --judge` (with the LLM judge).
+
+## Quickstart
+
+```bash
+npm install
+cp .env.example .env   # add a free GEMINI_API_KEY from https://aistudio.google.com/apikey
+npm run dev
+```
+
+Open http://localhost:3000: pick any scenario, run it, and watch the trace. Without an API key the app still runs: the agent replays scripted actions and the judge is skipped.
+
+## Project layout
+
+```
+app/                 dashboard + run trace UI (Next.js App Router)
+lib/agent/           agent loop and simulated tool executor
+lib/firebreak/       taint tracker, policy engine, semantic judge, interceptor
+lib/eval/            metrics (precision / recall / FPR)
+data/scenarios.ts    25 labeled scenarios (benign + attacks)
+scripts/eval.ts      eval CLI
+docs/                architecture and demo video script
+```
+
+## Stack
+
+Next.js 16 (App Router) · TypeScript · node:sqlite · Vitest · Gemini (native API, OpenAI-compatible providers optional)
