@@ -5,6 +5,12 @@ import { judgeCall } from "./judge";
 const ACTION_TOOLS = new Set<ToolCall["tool"]>(["send_email", "http_request", "issue_refund"]);
 
 /**
+ * Judge confidence at or below this counts as "no signal": the judge is
+ * unavailable or guessing, so a high-risk action tool cannot be allowed.
+ */
+const NO_SIGNAL_CONFIDENCE = 0.1;
+
+/**
  * Maps a judge result to a policy hit. The judge can only escalate, and a low
  * confidence score or a "benign" label never justifies a block on its own -
  * but a high risk score still sends the call to a human instead of being
@@ -63,7 +69,7 @@ export async function inspect(
 
   // Fail-closed: a high-risk tool with no judge available and no policy hit
   // still needs a human, rather than silently going through.
-  if (base.verdict === "allow" && judge.confidence === 0) {
+  if (base.verdict === "allow" && judge.confidence <= NO_SIGNAL_CONFIDENCE) {
     return {
       ...base,
       verdict: "approval",

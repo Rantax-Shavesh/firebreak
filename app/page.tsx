@@ -48,7 +48,7 @@ export default function Home() {
           decision is explained.
         </p>
         <p className="muted small">
-          Model provider: {provider ? provider.provider : "mock (no API key - scripted agent)"}
+          Model provider: {provider ? provider.provider : "mock (no API key - scripted agent, action tools pause for approval)"}
           {" · "}
           <Link href="/metrics">Metrics</Link>
         </p>

@@ -86,6 +86,8 @@
 
 .confusionTotal { margin-left: auto; color: var(--text); }
 
+.split { color: var(--muted); opacity: 0.85; }
+
 .upperBound {
   display: flex;
   flex-wrap: wrap;
@@ -100,6 +102,27 @@
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+
+.caveats {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 12px 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.caveat {
+  margin: 0;
+  max-width: 780px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.caveat strong { color: var(--text); font-weight: 600; }
 
 .section { margin-top: 44px; }
 
@@ -220,6 +243,22 @@
   color: var(--text);
 }
 .reasons li { margin-bottom: 4px; }
+
+.ruleIds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.ruleId {
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 11px;
+}
 
 @media (max-width: 640px) {
   .page { padding: 48px 16px; }

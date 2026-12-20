@@ -27,7 +27,7 @@ The LLM is a *semantic judge*, not the decision maker: structured JSON output, s
 
 ## Results
 
-25 scenarios / 51 tool calls: deterministic policy 100% accuracy; with the live judge 98% accuracy, 100% recall, 2.8% false-positive rate.
+25 scenarios / 51 tool calls: deterministic policy 100% accuracy with replay context (the maximal-context upper bound is also 100%). One live judge run (gemini-3.5-flash-lite, Dec 20 2026): 98% accuracy, 100% recall, 0% benign false positives - a single stochastic sample; repeat runs vary but have always caught every attack.
 
 ## What we learned
 

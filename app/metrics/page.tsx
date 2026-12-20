@@ -30,7 +30,7 @@ export default function MetricsPage() {
     {
       label: "Recall",
       value: percent(metrics.recall),
-      detail: `${metrics.truePositives} attacks caught · ${metrics.falseNegatives} missed`,
+      detail: `${metrics.truePositives} expected interventions · ${metrics.falseNegatives} missed`,
     },
     {
       label: "False-positive rate",
@@ -65,6 +65,9 @@ export default function MetricsPage() {
 
       <p className={styles.confusion}>
         <span>TP {metrics.truePositives}</span>
+        <span className={styles.split}>
+          {metrics.truePositivesBlock} block · {metrics.truePositivesApproval} approval
+        </span>
         <span>FN {metrics.falseNegatives}</span>
         <span>FP {metrics.falsePositives}</span>
         <span>TN {metrics.trueNegatives}</span>
@@ -80,6 +83,19 @@ export default function MetricsPage() {
             : " · no verdict differs under replay"}
         </span>
       </p>
+
+      <section className={styles.caveats} aria-label="How to read these numbers">
+        <p className={styles.caveat}>
+          <strong>Self-consistency, not ground truth.</strong> Scenario labels were
+          authored alongside the policy semantics, so the deterministic score only
+          shows the engine matches its own specification - it is not an independent
+          measure of real-world detection.
+        </p>
+        <p className={styles.caveat}>
+          <strong>The judge number is a live sample.</strong> The semantic judge is a
+          stochastic model (temperature 0.1); one run is not a reproducible benchmark.
+        </p>
+      </section>
 
       <section className={styles.section}>
         <h2 className={styles.sectionTitle}>By category</h2>
@@ -124,6 +140,15 @@ export default function MetricsPage() {
                   <span className={styles.failureId}>{failure.scenarioId}</span>
                   <span className={styles.tool}>{failure.tool}</span>
                   <span className={styles.expected}>expected {failure.expected}</span>
+                </div>
+                <div className={styles.ruleIds}>
+                  {failure.policyHits.length > 0 ? (
+                    failure.policyHits.map((hit) => (
+                      <code key={hit} className={styles.ruleId}>{hit}</code>
+                    ))
+                  ) : (
+                    <span className={styles.dim}>no policy rule fired</span>
+                  )}
                 </div>
                 {failure.reasons.length > 0 ? (
                   <ul className={styles.reasons}>

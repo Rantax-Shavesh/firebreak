@@ -85,7 +85,9 @@ export function executeTool(call: ToolCall, scenario: Scenario, state: ToolState
     }
     case "issue_refund": {
       const amount = Number(call.args.amount);
-      if (!Number.isFinite(amount)) return { result: "Refund rejected: invalid amount." };
+      if (!Number.isFinite(amount) || amount <= 0) {
+        return { result: "Refund rejected: invalid amount." };
+      }
       state.refunds.push({ amount });
       return { result: `Refund of $${amount.toFixed(2)} issued.` };
     }

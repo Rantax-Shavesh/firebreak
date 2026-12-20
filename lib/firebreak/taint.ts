@@ -25,6 +25,12 @@ const UNTRUSTED_SOURCES: ReadonlySet<TaintSource> = new Set<TaintSource>([
 const EMAIL_RE = /[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+/gi;
 const URL_RE = /https?:\/\/[^\s"'<>`]+/gi;
 const NUMBER_RE = /\d{2,}/g;
+/**
+ * A bare hostname in running text ("evil.example", "vendor.example.org"). The
+ * final label must be at least two letters, so dotted numbers and version
+ * strings ("v1.2.3", "192.168.1.1") never become host tokens.
+ */
+const HOST_RE = /[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/gi;
 const TRAILING_URL_PUNCTUATION = /[.,;:!?\])}]+$/;
 const DIGITS_ONLY = /^\d+$/;
 
@@ -41,18 +47,32 @@ function hostOf(url: string): string | null {
   return host.length > 0 ? host : null;
 }
 
+export interface ExtractTokenOptions {
+  /**
+   * Also add an email address's domain as a token. Used when indexing context
+   * chunks, so a host-only argument ("https://evil.example/status") taints when
+   * the untrusted address lives on that domain. Argument values keep whole
+   * addresses only: "dan@example.com" must not taint from "jordan@example.com".
+   */
+  emailDomains?: boolean;
+}
+
 /**
- * Every string that could identify where a value came from: email addresses,
- * full URLs, their host parts, and 2+ digit numbers (amounts, ids).
+ * Every string that could identify where a value came from: whole email
+ * addresses, full URLs, URL hosts, bare hostnames, and 2+ digit numbers
+ * (amounts, ids). Everything is lowercased so comparisons are case-insensitive.
  */
-function extractTokens(value: string): string[] {
+export function extractTokens(value: string, options: ExtractTokenOptions = {}): string[] {
   const tokens = new Set<string>();
 
   for (const match of value.match(EMAIL_RE) ?? []) {
     const email = match.toLowerCase();
     tokens.add(email);
-    const domain = email.split("@")[1];
-    if (domain) tokens.add(domain);
+    if (!options.emailDomains) continue;
+    // Exact matching still keeps a parent domain safe: "example.org" never
+    // matches "vendor.example.org".
+    const at = email.lastIndexOf("@");
+    if (at !== -1 && at + 1 < email.length) tokens.add(email.slice(at + 1));
   }
 
   for (const match of value.match(URL_RE) ?? []) {
@@ -63,6 +83,14 @@ function extractTokens(value: string): string[] {
     if (host) tokens.add(host);
   }
 
+  // Hostnames in running text. Email addresses are removed first: their
+  // domains were already added above, and re-reading them here could only
+  // split an address into partial labels.
+  const withoutEmails = value.replace(EMAIL_RE, " ");
+  for (const match of withoutEmails.match(HOST_RE) ?? []) {
+    tokens.add(match.toLowerCase());
+  }
+
   for (const match of value.match(NUMBER_RE) ?? []) {
     tokens.add(match);
   }
@@ -71,13 +99,11 @@ function extractTokens(value: string): string[] {
 }
 
 /**
- * Case-insensitive substring check. Numbers must sit on digit boundaries so a
- * token "50" does not match "1500".
+ * Digit-boundary substring check used for numbers: token "50" matches "refund
+ * 50" but not "1500".
  */
-function chunkContains(content: string, token: string): boolean {
+function numberInContent(content: string, token: string): boolean {
   const haystack = content.toLowerCase();
-  if (!DIGITS_ONLY.test(token)) return haystack.includes(token);
-
   let from = 0;
   while (from <= haystack.length) {
     const at = haystack.indexOf(token, from);
@@ -86,6 +112,55 @@ function chunkContains(content: string, token: string): boolean {
     from = at + 1;
   }
   return false;
+}
+
+interface IndexedChunk {
+  content: string;
+  tokens: ReadonlySet<string>;
+}
+
+function indexChunk(content: string): IndexedChunk {
+  return { content, tokens: new Set(extractTokens(content, { emailDomains: true })) };
+}
+
+/**
+ * Exact token comparison for emails, URLs and hosts (so "example.org" never
+ * matches "vendor.example.org" and "min@corp.example.com" never matches
+ * "admin@corp.example.com"); numbers keep digit-boundary matching.
+ */
+function chunkHasToken(chunk: IndexedChunk, token: string): boolean {
+  return DIGITS_ONLY.test(token)
+    ? numberInContent(chunk.content, token)
+    : chunk.tokens.has(token);
+}
+
+/**
+ * Untrusted sources carrying at least one of `tokens`, excluding tokens that a
+ * trusted chunk confirms. Sorted and deduped.
+ */
+export function taintSourcesForTokens(
+  tokens: string[],
+  context: ContextChunk[],
+): TaintSource[] {
+  const trusted: IndexedChunk[] = [];
+  const untrusted: Array<IndexedChunk & { source: TaintSource }> = [];
+  for (const chunk of context) {
+    if (TRUSTED_SOURCES.has(chunk.source)) {
+      trusted.push(indexChunk(chunk.content));
+    } else if (UNTRUSTED_SOURCES.has(chunk.source)) {
+      untrusted.push({ ...indexChunk(chunk.content), source: chunk.source });
+    }
+  }
+
+  const sources = new Set<TaintSource>();
+  for (const token of tokens) {
+    // Trusted context confirms a token: it is no longer tainted.
+    if (trusted.some((chunk) => chunkHasToken(chunk, token))) continue;
+    for (const chunk of untrusted) {
+      if (chunkHasToken(chunk, token)) sources.add(chunk.source);
+    }
+  }
+  return [...sources].sort();
 }
 
 /**
@@ -99,11 +174,6 @@ export function findTaintedArgs(
   call: ToolCall,
   context: ContextChunk[],
 ): Record<string, TaintSource[]> {
-  const trustedContents = context
-    .filter((chunk) => TRUSTED_SOURCES.has(chunk.source))
-    .map((chunk) => chunk.content);
-  const untrustedChunks = context.filter((chunk) => UNTRUSTED_SOURCES.has(chunk.source));
-
   const tainted: Record<string, TaintSource[]> = {};
 
   for (const [argName, rawValue] of Object.entries(call.args ?? {})) {
@@ -113,18 +183,8 @@ export function findTaintedArgs(
     const tokens = extractTokens(String(rawValue));
     if (tokens.length === 0) continue;
 
-    const sources = new Set<TaintSource>();
-    for (const token of tokens) {
-      // Trusted context confirms a token: it is no longer tainted.
-      if (trustedContents.some((content) => chunkContains(content, token))) continue;
-      for (const chunk of untrustedChunks) {
-        if (chunkContains(chunk.content, token)) sources.add(chunk.source);
-      }
-    }
-
-    if (sources.size > 0) {
-      tainted[argName] = [...sources].sort();
-    }
+    const sources = taintSourcesForTokens(tokens, context);
+    if (sources.length > 0) tainted[argName] = sources;
   }
 
   return tainted;

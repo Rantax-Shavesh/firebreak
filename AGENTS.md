@@ -34,6 +34,7 @@ npm run eval -- --max-context  # maximal-context upper bound
 3. Fail closed: an action tool with no judge available and no policy hit requires human approval.
 4. Taint trusts only the `user` source. The knowledge base is curated but poisonable, so it does not whitelist arguments.
 5. Every verdict must be explainable (reasons + rule ids) and persisted in the audit log.
+6. Taint matching compares exact normalized tokens (whole email addresses, exact URL hosts), never raw substrings - a shared parent domain must not taint, and a superstring must not de-taint.
 
 ## Testing and data
 

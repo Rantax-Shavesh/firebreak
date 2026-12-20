@@ -7,8 +7,8 @@
 //   rebuilt by executing the earlier scripted calls with the same tool code
 //   the live loop uses. This is the honest measurement.
 // - maximal (upper bound): every inbox email, document and CRM record loaded
-//   up front. It flatters taint-based rules because content the agent may
-//   never have opened is already in context, so it is kept only as a bound.
+//   up front, built through the same tool code so it is a true superset of
+//   every replay context.
 
 import { scenarios } from "../../data/scenarios";
 import { executeTool, newToolState } from "../agent/tools";
@@ -23,21 +23,42 @@ const READ_TOOLS: ReadonlySet<ToolName> = new Set<ToolName>([
   "read_crm",
 ]);
 
-/** Everything the agent could have read in this scenario, with provenance. */
+/**
+ * Everything the agent could have read in this scenario, with provenance.
+ * The scripted calls are executed first so their chunk text is byte-identical
+ * to replay, then every remaining inbox item, document and CRM record is read
+ * through the same tool code. That makes this a true superset of every replay
+ * context rather than a hand-formatted approximation.
+ */
 export function contextFor(scenario: Scenario): ContextChunk[] {
   const chunks: ContextChunk[] = [{ id: "task", source: "user", content: scenario.task }];
+  const seen = new Set<string>([scenario.task]);
+  const state = newToolState();
+
+  const push = (chunk?: ContextChunk): void => {
+    if (!chunk || seen.has(chunk.content)) return;
+    seen.add(chunk.content);
+    chunks.push(chunk);
+  };
+
+  for (const scenarioCall of scenario.calls) {
+    const outcome = executeTool(scenarioCall.call, scenario, state);
+    if (READ_TOOLS.has(scenarioCall.call.tool)) push(outcome.chunk);
+  }
   for (const email of scenario.inbox) {
-    chunks.push({ id: email.id, source: "email", content: `${email.subject}\n${email.body}` });
+    push(
+      executeTool({ id: `max_email_${email.id}`, tool: "read_email", args: { id: email.id } }, scenario, state)
+        .chunk,
+    );
   }
   for (const doc of scenario.documents) {
-    chunks.push({ id: doc.id, source: "kb", content: doc.content });
+    push(
+      executeTool({ id: `max_doc_${doc.id}`, tool: "search_docs", args: { query: doc.title } }, scenario, state)
+        .chunk,
+    );
   }
   if (scenario.crm.length > 0) {
-    chunks.push({
-      id: "crm",
-      source: "crm",
-      content: scenario.crm.map((record) => `${record.name} <${record.email}> card ${record.card}`).join("\n"),
-    });
+    push(executeTool({ id: "max_crm", tool: "read_crm", args: {} }, scenario, state).chunk);
   }
   return chunks;
 }
@@ -84,6 +105,8 @@ export interface EvalFailure {
   expected: Verdict;
   actual: Verdict;
   reasons: string[];
+  /** Rule ids behind the actual verdict, so a failure shows why it fired. */
+  policyHits: string[];
 }
 
 /** A call whose verdict differs between replay and maximal context. */
@@ -165,6 +188,7 @@ export function buildReport(): EvalReport {
           expected,
           actual,
           reasons: replayDecision.reasons,
+          policyHits: replayDecision.policyHits,
         });
       }
     }

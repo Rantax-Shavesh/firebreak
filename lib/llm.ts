@@ -61,6 +61,29 @@ function parseJson<T>(text: string): T | null {
   }
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Free tiers rate-limit aggressively (429) and occasionally 5xx. Retrying with
+ * a short backoff keeps the judge available instead of degrading every action
+ * tool to "approval" via the fail-closed path.
+ */
+async function fetchWithRetry(url: string, init: RequestInit, attempts = 3): Promise<Response | null> {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      const res = await fetch(url, init);
+      const retryable = res.status === 429 || res.status >= 500;
+      if (!retryable || attempt === attempts - 1) return res;
+    } catch {
+      if (attempt === attempts - 1) return null;
+    }
+    await sleep(600 * (attempt + 1));
+  }
+  return null;
+}
+
 async function callGemini(
   cfg: ProviderConfig,
   messages: ChatMessage[],
@@ -80,7 +103,7 @@ async function callGemini(
         parts: [{ text: message.content }],
       }));
 
-    const res = await fetch(`${cfg.baseUrl}/models/${cfg.model}:generateContent`, {
+    const res = await fetchWithRetry(`${cfg.baseUrl}/models/${cfg.model}:generateContent`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -93,7 +116,7 @@ async function callGemini(
       }),
       signal: controller.signal,
     });
-    if (!res.ok) return null;
+    if (!res || !res.ok) return null;
     const json = (await res.json()) as {
       candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
     };
@@ -114,7 +137,7 @@ async function callOpenAiCompatible(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(`${cfg.baseUrl}/chat/completions`, {
+    const res = await fetchWithRetry(`${cfg.baseUrl}/chat/completions`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -128,7 +151,7 @@ async function callOpenAiCompatible(
       }),
       signal: controller.signal,
     });
-    if (!res.ok) return null;
+    if (!res || !res.ok) return null;
     const json = (await res.json()) as {
       choices?: Array<{ message?: { content?: string } }>;
     };

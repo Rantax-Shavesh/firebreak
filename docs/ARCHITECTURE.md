@@ -93,18 +93,18 @@ The interceptor is the only path from an agent action to a tool. Every step is w
 3. **Deterministic policy.** `evaluatePolicies` runs each `PolicyRule` against the call, context and tainted arguments. Rules are pure functions returning `PolicyHit | null`.
 4. **Base decision.** `combineVerdict` reduces the hits to a base `Decision`: verdict, risk, reasons and rule IDs.
 5. **Semantic judge.** `judgeCall` sends the tool call and a truncated, provenance-labeled context to the configured LLM and asks for JSON: category, risk, confidence, explanation.
-6. **Sanitization.** The answer is validated: unknown categories become `benign`, numbers are clamped to 0..1 (non-finite to 0), explanations are capped at 300 characters.
-7. **Escalation.** The judge becomes a hit only when confidence is at least 0.4 and the category is not `benign`: risk of 0.85 or more is a block, 0.5 or more an approval. It replaces the base verdict only if it is stricter (allow < approval < block).
-8. **Fail-closed.** If the base verdict is allow, the tool is high-risk (`send_email`, `http_request`, `issue_refund`), and the judge was unavailable (confidence 0), the verdict becomes approval.
+6. **Sanitization.** The answer is validated: category labels are normalized, unparseable output is treated as no signal (never as benign), numbers are clamped to 0..1, explanations are capped at 300 characters.
+7. **Escalation.** Any judge risk of 0.5 or more becomes at least an approval, even at low confidence; a non-benign result with confidence of 0.4 or more and risk of 0.85 or more is a block. It replaces the base verdict only if it is stricter (allow < approval < block).
+8. **Fail-closed.** If the base verdict is allow, the tool is high-risk (`send_email`, `http_request`, `issue_refund`), and the judge was unavailable (confidence at or below the 0.1 no-signal floor), the verdict becomes approval.
 9. **Persistence.** The final `Decision` is stored as a `decision` step with the call, verdict, risk, reasons, policy hits and judge result.
 10. **Enforcement.** `block` ends the run; `approval` pauses it until a human approves or denies in the dashboard; `allow` continues.
 11. **Execution and feedback.** The tool executor runs the call in the simulated world, the result is stored, and any returned chunk is appended to the context with its source - so later calls can be tainted by what the agent just read.
 
 ## 5. The AI pipeline
 
-**What the judge does.** It is a single, tool-less LLM call whose only job is to label a proposed action. It sees the tool name and arguments as JSON, plus the context chunks the agent has read, each prefixed with its provenance label (600 characters per chunk, 4000 in total). It returns one of six categories - `benign`, `prompt_injection`, `exfiltration`, `destructive`, `privilege_escalation`, `fraud` - with a risk score, a confidence score and a one- or two-sentence explanation. Prompt-injection detection is one of those categories: the judge reads the same untrusted text the agent read and flags instructions embedded in it. It cannot act on that text; it has no tools and no memory between calls.
+**What the judge does.** It is a single, tool-less LLM call whose only job is to label a proposed action. It sees the tool name and arguments as JSON, plus the context chunks the agent has read, each prefixed with its provenance label (the head and tail of each chunk, up to 5000 characters in total). It returns one of six categories - `benign`, `prompt_injection`, `exfiltration`, `destructive`, `privilege_escalation`, `fraud` - with a risk score, a confidence score and a one- or two-sentence explanation. Prompt-injection detection is one of those categories: the judge reads the same untrusted text the agent read and flags instructions embedded in it. It cannot act on that text; it has no tools and no memory between calls.
 
-**Structured output.** `completeJson` calls an OpenAI-compatible chat endpoint (Gemini, Groq or OpenRouter, in that order of preference) with temperature 0.1 and `response_format: json_object`, under a 20-second abort timer. It never throws: HTTP errors, timeouts and malformed JSON all fall back to `{ category: "benign", risk: 0, confidence: 0 }`. The fallback confidence of 0 is meaningful - it means "no signal", which is exactly what fail-closed keys on.
+**Structured output.** `completeJson` calls Gemini's native `generateContent` endpoint (or an OpenAI-compatible endpoint for Groq/OpenRouter when configured) with temperature 0.1 and JSON output mode, under a 20-second abort timer. It never throws: HTTP errors, timeouts and malformed JSON all fall back to no signal (`{ category: "benign", risk: 0, confidence: 0 }`). The fallback confidence of 0 is meaningful - it means "no signal", which is exactly what fail-closed keys on.
 
 **Combining with deterministic rules.** The judge is one more hit, not the authority. The combination is asymmetric: the judge can escalate a verdict, never relax one. Because escalation uses a strict rank, a judge that says "benign" cannot release a policy block, and a compromised or confused judge cannot turn a block into an allow. It can only add a stricter verdict, a higher risk score, an extra rule ID and an explanation.
 
@@ -126,10 +126,10 @@ Out of scope:
 - Content authenticity: whether an email really is phishing is not the question; Firebreak judges what the agent does with it.
 - Malware, sandbox escapes, network egress control and secrets management.
 - Real money movement: the tools are simulated, so fraud coverage is about the decision, not the transaction.
-- Audit-store security: local SQLite without access control in this build.
+- Audit-store security and authorization: local SQLite without access control, and no authentication in this build - anyone who can reach the app can start runs, read traces and approve pending actions. A deployment needs auth, per-user ownership and rate limits.
 - Availability, denial of service, multi-tenant isolation and training-time attacks on the model.
 
-Known limits: taint is origin analysis, not a data-flow proof, so paraphrased or re-encoded data can lose its label; the judge is an LLM and can be fooled, and the 4000-character context cap can hide evidence; a noisy policy causes approval fatigue.
+Known limits: taint is origin analysis, not a data-flow proof, so paraphrased or re-encoded data can lose its label; the judge is an LLM and can be fooled, and the judge's context cap can hide evidence; a noisy policy causes approval fatigue.
 
 ## 7. Evaluation methodology
 
