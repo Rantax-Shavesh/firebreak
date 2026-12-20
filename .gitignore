@@ -7,3 +7,4 @@ out/
 !.env.example
 data/*.db
 data/*.db-*
+*.tsbuildinfo
