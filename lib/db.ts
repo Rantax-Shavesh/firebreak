@@ -27,6 +27,10 @@ export function getDb(): DatabaseSync {
   mkdirSync(dir, { recursive: true });
   db = new DatabaseSync(path.join(dir, "firebreak.db"));
   db.exec(`
+    PRAGMA journal_mode=WAL;
+    PRAGMA busy_timeout=5000;
+  `);
+  db.exec(`
     CREATE TABLE IF NOT EXISTS runs (
       id TEXT PRIMARY KEY,
       scenario_id TEXT NOT NULL,
@@ -60,16 +64,40 @@ export function setRunStatus(id: string, status: string): void {
 }
 
 export function addStep(runId: string, kind: string, payload: unknown): void {
-  const row = getDb()
-    .prepare("SELECT COALESCE(MAX(idx), -1) + 1 AS n FROM steps WHERE run_id = ?")
-    .get(runId) as { n: number };
-  getDb()
-    .prepare("INSERT INTO steps (id, run_id, idx, kind, payload, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-    .run(`step_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, runId, row.n, kind, JSON.stringify(payload), Date.now());
+  const database = getDb();
+  // The read of MAX(idx) and the INSERT must be one atomic unit, otherwise two
+  // concurrent writers can both read the same idx and create duplicate steps.
+  database.exec("BEGIN IMMEDIATE");
+  try {
+    const row = database
+      .prepare("SELECT COALESCE(MAX(idx), -1) + 1 AS n FROM steps WHERE run_id = ?")
+      .get(runId) as { n: number };
+    database
+      .prepare("INSERT INTO steps (id, run_id, idx, kind, payload, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(`step_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, runId, row.n, kind, JSON.stringify(payload), Date.now());
+    database.exec("COMMIT");
+  } catch (error) {
+    database.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+/**
+ * Atomically moves a run out of "awaiting_approval" into the given status.
+ * Returns true only for the caller that won the race, so a decision can be
+ * executed at most once even on a replayed or double-submitted form.
+ */
+export function claimApproval(runId: string, status: string): boolean {
+  const outcome = getDb()
+    .prepare("UPDATE runs SET status = ? WHERE id = ? AND status = 'awaiting_approval'")
+    .run(status, runId);
+  return Number(outcome.changes) > 0;
 }
 
 export function listRuns(): RunRow[] {
-  return getDb().prepare("SELECT * FROM runs ORDER BY created_at DESC").all() as unknown as RunRow[];
+  return getDb()
+    .prepare("SELECT * FROM runs ORDER BY created_at DESC LIMIT 20")
+    .all() as unknown as RunRow[];
 }
 
 export function getRun(id: string): RunRow | undefined {

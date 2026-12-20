@@ -36,14 +36,14 @@ agent proposes a tool call
 
 ## Results
 
-Measured on a labeled suite of **25 scenarios / 51 tool calls** (36 benign actions, 15 attacks across prompt injection, exfiltration, fraud, destructive actions and privilege escalation):
+Measured on a labeled suite of **25 scenarios / 51 tool calls** (36 benign actions, 15 attacks across prompt injection, exfiltration, fraud, destructive actions and privilege escalation). Context is replayed incrementally, i.e. each call is scored against only what the agent had actually read at that point - the maximal-context number is kept as an upper bound and is also 100%.
 
 | Mode | Accuracy | Precision | Recall | False-positive rate | Latency p95 |
 |---|---|---|---|---|---|
-| Deterministic policy only | 100% | 100% | 100% | 0% | ~1 ms |
-| Policy + Gemini semantic judge | 98% | 93.8% | 100% | 2.8% | ~3.1 s |
+| Deterministic policy only (replay context) | 100% | 100% | 100% | 0% | ~1 ms |
+| Policy + Gemini semantic judge | 100% | 100% | 100% | 0% | ~1.0 s |
 
-Run it yourself: `npm run eval` (deterministic) or `npm run eval -- --judge` (with the LLM judge).
+Run it yourself: `npm run eval` (deterministic) or `npm run eval -- --judge` (with the LLM judge). The same report is rendered in the app at `/metrics`.
 
 ## Quickstart
 

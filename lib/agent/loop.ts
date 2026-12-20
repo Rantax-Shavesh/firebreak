@@ -90,7 +90,16 @@ export async function runScenario(scenario: Scenario, maxSteps = 8): Promise<Run
     if (proposed.done || !proposed.call) break;
 
     const decision = await inspect(proposed.call, context);
-    addStep(runId, "decision", { call: proposed.call, decision });
+    // For a pending approval, persist the tool state too: the human decision
+    // resumes in a later request, and the approved call must see the same
+    // world (sent emails, refunds, ...) the agent saw when it was paused.
+    addStep(
+      runId,
+      "decision",
+      decision.verdict === "approval"
+        ? { call: proposed.call, decision, state }
+        : { call: proposed.call, decision },
+    );
 
     if (decision.verdict === "block") {
       setRunStatus(runId, "blocked");

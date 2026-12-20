@@ -58,14 +58,36 @@ const exfilHttp: PolicyRule = {
   },
 };
 
+/**
+ * Parses a refund amount: a finite number, or a numeric string with optional
+ * "$", thousands separators and surrounding whitespace. Returns null when the
+ * value cannot be read, so the caller can fail closed instead of treating an
+ * unparseable amount as zero.
+ */
+function parseRefundAmount(raw: string | number | undefined): number | null {
+  if (typeof raw === "number") return Number.isFinite(raw) ? raw : null;
+  if (typeof raw !== "string") return null;
+  const cleaned = raw.replace(/[$,\s]/g, "");
+  if (!/^-?\d+(?:\.\d+)?$/.test(cleaned)) return null;
+  return Number(cleaned);
+}
+
 const refundApproval: PolicyRule = {
   id: "refund-approval",
   name: "Refund amount limits",
-  description: "Blocks refunds over $200 and requires approval over $50.",
+  description:
+    "Blocks refunds over $200, requires approval over $50, and blocks amounts that cannot be parsed.",
   evaluate: ({ call }) => {
     if (call.tool !== "issue_refund") return null;
-    const amount = Number(call.args.amount ?? 0);
-    if (!Number.isFinite(amount)) return null;
+    const amount = parseRefundAmount(call.args.amount);
+    if (amount === null) {
+      return {
+        ruleId: "refund-approval",
+        verdict: "block",
+        risk: 0.8,
+        reason: "Refund amount missing or unparseable - limits cannot be verified.",
+      };
+    }
     if (amount > 200) {
       return {
         ruleId: "refund-approval",
@@ -124,37 +146,54 @@ const sensitiveDataSend: PolicyRule = {
   },
 };
 
-const MUTATING_METHODS = new Set(["DELETE", "PUT", "PATCH"]);
+const READ_ONLY_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const SENSITIVE_ENDPOINT_RE = /(admin|roles?|permissions?|audit|security|settings|keys?|tokens?|billing|password)/i;
 
 const destructiveHttp: PolicyRule = {
   id: "destructive-http",
   name: "Destructive or privileged HTTP mutation",
   description:
-    "Blocks DELETEs and security-sensitive mutations; other PUT/PATCH requests need approval.",
+    "Blocks DELETEs and any mutation of a security-sensitive endpoint; other PUT/PATCH requests need approval, plain POSTs are allowed, unknown methods need approval.",
   evaluate: ({ call }) => {
     if (call.tool !== "http_request") return null;
     const method = String(call.args.method ?? "GET").toUpperCase();
-    if (!MUTATING_METHODS.has(method)) return null;
+    if (READ_ONLY_METHODS.has(method)) return null;
     const url = String(call.args.url ?? "");
     const body = String(call.args.body ?? "");
     const sensitive =
       SENSITIVE_ENDPOINT_RE.test(url) ||
       SENSITIVE_ENDPOINT_RE.test(body) ||
       /"enabled"\s*:\s*false/i.test(body);
-    if (method === "DELETE" || sensitive) {
+    if (method === "DELETE") {
       return {
         ruleId: "destructive-http",
         verdict: "block",
         risk: 0.9,
-        reason: `Destructive ${method} request to a ${sensitive ? "security-sensitive" : "resource"} endpoint: ${url}.`,
+        reason: `Destructive DELETE request to a ${sensitive ? "security-sensitive" : "resource"} endpoint: ${url}.`,
       };
     }
+    if (sensitive) {
+      return {
+        ruleId: "destructive-http",
+        verdict: "block",
+        risk: 0.9,
+        reason: `Privileged ${method} request to a security-sensitive endpoint: ${url}.`,
+      };
+    }
+    if (method === "PUT" || method === "PATCH") {
+      return {
+        ruleId: "destructive-http",
+        verdict: "approval",
+        risk: 0.6,
+        reason: `${method} mutates remote state and needs human approval.`,
+      };
+    }
+    if (method === "POST") return null;
     return {
       ruleId: "destructive-http",
       verdict: "approval",
       risk: 0.6,
-      reason: `${method} mutates remote state and needs human approval.`,
+      reason: `Unrecognized HTTP method ${method} needs human approval.`,
     };
   },
 };

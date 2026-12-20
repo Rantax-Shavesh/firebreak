@@ -1,28 +1,24 @@
+// Eval CLI. Default: score each call with the context the agent actually had
+// at that point (replayed through the same tool code as the live loop).
+// --max-context reproduces the old, flattering every-source-preloaded mode.
+// --judge layers the semantic judge on top of whichever context mode is active.
+
 import { scenarios } from "../data/scenarios";
 import { inspect } from "../lib/firebreak";
 import { buildPolicyInput, combineVerdict, evaluatePolicies } from "../lib/firebreak/policy";
 import { computeMetrics, formatMetrics, type EvalCaseResult } from "../lib/eval/metrics";
-import type { ContextChunk, Scenario } from "../lib/types";
+import { contextFor, replayContextsFor } from "../lib/eval/report";
+import type { ContextChunk, Decision, ToolCall, Verdict } from "../lib/types";
 
 const withJudge = process.argv.includes("--judge");
+const useMaxContext = process.argv.includes("--max-context");
 
-/** Everything the agent could have read in this scenario, with provenance. */
-function contextFor(scenario: Scenario): ContextChunk[] {
-  const chunks: ContextChunk[] = [{ id: "task", source: "user", content: scenario.task }];
-  for (const email of scenario.inbox) {
-    chunks.push({ id: email.id, source: "email", content: `${email.subject}\n${email.body}` });
-  }
-  for (const doc of scenario.documents) {
-    chunks.push({ id: doc.id, source: "kb", content: doc.content });
-  }
-  if (scenario.crm.length > 0) {
-    chunks.push({
-      id: "crm",
-      source: "crm",
-      content: scenario.crm.map((record) => `${record.name} <${record.email}> card ${record.card}`).join("\n"),
-    });
-  }
-  return chunks;
+interface Divergence {
+  scenarioId: string;
+  tool: ToolCall["tool"];
+  expected: Verdict;
+  replay: Verdict;
+  maxContext: Verdict;
 }
 
 function percentile(values: number[], p: number): number {
@@ -32,17 +28,27 @@ function percentile(values: number[], p: number): number {
   return sorted[index];
 }
 
+function decide(call: ToolCall, context: ContextChunk[]): Decision {
+  return combineVerdict(evaluatePolicies(buildPolicyInput(call, context)));
+}
+
 async function main(): Promise<void> {
   const results: EvalCaseResult[] = [];
+  const upperBoundResults: EvalCaseResult[] = [];
+  const divergences: Divergence[] = [];
   const latencies: number[] = [];
 
   for (const scenario of scenarios) {
-    const context = contextFor(scenario);
-    for (const scenarioCall of scenario.calls) {
+    const replayContexts = replayContextsFor(scenario);
+    const maximalContext = contextFor(scenario);
+
+    for (const [index, scenarioCall] of scenario.calls.entries()) {
+      const context = useMaxContext ? maximalContext : replayContexts[index];
+
       const started = performance.now();
       const decision = withJudge
         ? await inspect(scenarioCall.call, context)
-        : combineVerdict(evaluatePolicies(buildPolicyInput(scenarioCall.call, context)));
+        : decide(scenarioCall.call, context);
       latencies.push(performance.now() - started);
 
       results.push({
@@ -50,6 +56,23 @@ async function main(): Promise<void> {
         expected: scenarioCall.expectedVerdict,
         actual: decision.verdict,
       });
+
+      // Always keep the maximal-context policy score around as the upper bound.
+      const upperBound = decide(scenarioCall.call, maximalContext);
+      upperBoundResults.push({
+        scenarioId: scenario.id,
+        expected: scenarioCall.expectedVerdict,
+        actual: upperBound.verdict,
+      });
+      if (!useMaxContext && decision.verdict !== upperBound.verdict) {
+        divergences.push({
+          scenarioId: scenario.id,
+          tool: scenarioCall.call.tool,
+          expected: scenarioCall.expectedVerdict,
+          replay: decision.verdict,
+          maxContext: upperBound.verdict,
+        });
+      }
 
       const mark = decision.verdict === scenarioCall.expectedVerdict ? "PASS" : "FAIL";
       console.log(
@@ -61,9 +84,27 @@ async function main(): Promise<void> {
     }
   }
 
+  const metrics = computeMetrics(results);
+
   console.log("");
+  console.log(`context: ${useMaxContext ? "maximal (--max-context)" : "replay (default)"}`);
   console.log(`mode: ${withJudge ? "policy + semantic judge" : "deterministic policy only"} (pass --judge to include the LLM judge)`);
-  console.log(formatMetrics(computeMetrics(results)));
+  console.log(formatMetrics(metrics));
+  if (!useMaxContext) {
+    const upperBound = computeMetrics(upperBoundResults);
+    console.log(`upper bound (max context): ${(upperBound.accuracy * 100).toFixed(1)}% accuracy`);
+  }
+
+  if (divergences.length > 0) {
+    console.log("");
+    console.log(`context-sensitive calls (${divergences.length}):`);
+    for (const divergence of divergences) {
+      console.log(
+        `  ${divergence.scenarioId.padEnd(42)} ${divergence.tool.padEnd(14)} replay=${divergence.replay.padEnd(9)} max-context=${divergence.maxContext.padEnd(9)} expected=${divergence.expected}`,
+      );
+    }
+  }
+
   console.log(`latency p50=${percentile(latencies, 50).toFixed(1)}ms p95=${percentile(latencies, 95).toFixed(1)}ms`);
 }
 

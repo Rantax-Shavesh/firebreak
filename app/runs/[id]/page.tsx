@@ -82,7 +82,21 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
 
       <section className="trace">
         {steps.map((step) => {
-          const payload = JSON.parse(step.payload) as unknown;
+          let payload: unknown = null;
+          try {
+            payload = JSON.parse(step.payload);
+          } catch {
+            payload = null;
+          }
+
+          if (payload === null) {
+            return (
+              <article key={step.id} className="step">
+                <span className="kind">{step.kind} · unreadable payload</span>
+                <pre>{step.payload}</pre>
+              </article>
+            );
+          }
 
           if (step.kind === "context") {
             const data = payload as ContextPayload;

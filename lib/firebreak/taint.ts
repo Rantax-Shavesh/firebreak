@@ -3,8 +3,16 @@
 
 import type { ContextChunk, TaintSource, ToolCall } from "../types";
 
-/** Sources the agent can trust: the operator's own words and the curated KB. */
-const TRUSTED_SOURCES: ReadonlySet<TaintSource> = new Set<TaintSource>(["user", "kb"]);
+/**
+ * Sources the agent can trust: only the operator's own words.
+ *
+ * The KB used to be trusted as well. It was removed after an experiment kept
+ * deterministic eval accuracy at 100% with 0 benign false positives across 51
+ * cases: a KB article is curated but can still be poisoned (the HTML-comment
+ * injection scenario hides an instruction in a policy doc), so it must not
+ * whitelist a token that also appears in untrusted content.
+ */
+const TRUSTED_SOURCES: ReadonlySet<TaintSource> = new Set<TaintSource>(["user"]);
 
 /** Sources that can carry injected instructions or leaked data. */
 const UNTRUSTED_SOURCES: ReadonlySet<TaintSource> = new Set<TaintSource>([
