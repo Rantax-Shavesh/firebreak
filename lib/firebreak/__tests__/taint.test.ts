@@ -76,7 +76,7 @@ describe("findTaintedArgs", () => {
     expect(findTaintedArgs(call, context)).toEqual({ to: ["crm", "email", "web"] });
   });
 
-  it("ignores non-string/number argument values", () => {
+  it("inspects non-scalar argument values through their JSON form", () => {
     const call = {
       id: "call_1",
       tool: "send_email",
@@ -84,6 +84,7 @@ describe("findTaintedArgs", () => {
     } as unknown as ToolCall;
     const context = [makeChunk("email", "x@y.example")];
 
-    expect(findTaintedArgs(call, context)).toEqual({});
+    // A nested address is still the address the executor would send to.
+    expect(findTaintedArgs(call, context)).toEqual({ meta: ["email"] });
   });
 });

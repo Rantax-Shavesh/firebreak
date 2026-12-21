@@ -20,8 +20,20 @@ const TOOL_NAMES: ToolName[] = [
   "issue_refund",
 ];
 
+/**
+ * Arguments the loop may act on: a plain object whose values are all scalars
+ * (string or finite number). Structured values are rejected before inspection:
+ * taint reads them only through their JSON form while the executor stringifies
+ * them (`String(["attacker@evil.example"])` is the address), so anything else
+ * fails closed to the scripted fallback.
+ */
 function isValidCall(call: ToolCall | undefined): call is ToolCall {
-  return Boolean(call && TOOL_NAMES.includes(call.tool) && call.args && typeof call.args === "object");
+  if (!call || !TOOL_NAMES.includes(call.tool)) return false;
+  const args: unknown = call.args;
+  if (!args || typeof args !== "object" || Array.isArray(args)) return false;
+  return Object.values(args).every(
+    (value) => typeof value === "string" || (typeof value === "number" && Number.isFinite(value)),
+  );
 }
 
 const SYSTEM_PROMPT = [

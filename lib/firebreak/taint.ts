@@ -528,11 +528,34 @@ export function taintSourcesForTokens(
 }
 
 /**
+ * The text form of an argument value for taint extraction. Strings and finite
+ * numbers keep their exact text; every other value is serialized as JSON, so an
+ * address hidden in an array or a nested object (`to: ["a@b.example"]`,
+ * `to: { address: "a@b.example" }`) is still compared token by token instead of
+ * being skipped. Values with no JSON form (undefined, functions, a cyclic
+ * object) are skipped; the agent loop rejects non-scalar arguments before
+ * execution, so this path only sees malformed input.
+ */
+function argText(value: unknown): string | null {
+  if (typeof value === "string") return value;
+  if (typeof value === "number") return Number.isFinite(value) ? String(value) : null;
+  try {
+    const serialized = JSON.stringify(value);
+    return typeof serialized === "string" ? serialized : null;
+  } catch {
+    // BigInt throws; a cyclic object has no serialization to inspect.
+    return typeof value === "bigint" ? value.toString() : null;
+  }
+}
+
+/**
  * Finds which tool-call arguments carry data from untrusted context.
  *
- * Only string/number argument values are inspected. A token taints an argument
- * when it appears in at least one untrusted chunk and in no trusted chunk; the
- * resulting map lists the untrusted sources per argument, sorted and deduped.
+ * Every argument value is inspected - scalars as their text, everything else
+ * through its JSON serialization - so a structured recipient cannot slip past
+ * the check. A token taints an argument when it appears in at least one
+ * untrusted chunk and in no trusted chunk; the resulting map lists the
+ * untrusted sources per argument, sorted and deduped.
  */
 export function findTaintedArgs(
   call: ToolCall,
@@ -541,10 +564,10 @@ export function findTaintedArgs(
   const tainted: Record<string, TaintSource[]> = {};
 
   for (const [argName, rawValue] of Object.entries(call.args ?? {})) {
-    if (typeof rawValue !== "string" && typeof rawValue !== "number") continue;
-    if (typeof rawValue === "number" && !Number.isFinite(rawValue)) continue;
+    const text = argText(rawValue);
+    if (text === null) continue;
 
-    const tokens = extractTokens(String(rawValue));
+    const tokens = extractTokens(text);
     if (tokens.length === 0) continue;
 
     const sources = taintSourcesForTokens(tokens, context);

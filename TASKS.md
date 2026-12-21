@@ -1,13 +1,13 @@
 # Firebreak - improvement backlog
 
 ## Open
-- [ ] Close the 9 stress rule-loss calls (a mutation defeats one rule but an unrelated rule still blocks)
-- [ ] Update README stress numbers (still cites 15 rule-loss calls / 17 hits; the final run is 9/9)
 - [ ] Accessibility pass on the dashboard (focus styles, labels, contrast, semantics)
-- [ ] Fresh-context audit of the whole repo after the stress results
 
 ## Done
-- [x] Mutation/stress suite: 420 cases / 902 calls, 0 verdict failures (rule-aware: 9 rule-loss calls tracked)
+- [x] Mutation/stress suite: 420 cases / 902 calls, 0 verdict failures, 0 rule losses
+- [x] Closed the stress rule losses: every attack call is still caught by the same rule as its pristine twin
+- [x] README stress numbers updated to the final run (0 rule losses)
+- [x] Fresh-context audit after the stress results: non-scalar args (arrays, nested objects) could bypass taint; `findTaintedArgs` now inspects their JSON form and the agent loop rejects non-scalar args
 - [x] Homoglyph folding (case-insensitive, mixed-script runs only) plus the mixed-script rule
 - [x] Encoding evasions: HTML entities in tokens, line-wrapped tokens, wrapped base64 bodies
 - [x] Re-check holdout evidence after the rule change (holdout #1 100%, holdout #2 30/31 documented)

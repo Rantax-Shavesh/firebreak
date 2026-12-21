@@ -3,15 +3,36 @@
 // --max-context reproduces the old, flattering every-source-preloaded mode.
 // --judge layers the semantic judge on top of whichever context mode is active.
 
+import { existsSync } from "node:fs";
 import { scenarios } from "../data/scenarios";
 import { inspect } from "../lib/firebreak";
+import { providerConfig } from "../lib/llm";
 import { buildPolicyInput, combineVerdict, evaluatePolicies } from "../lib/firebreak/policy";
 import { computeMetrics, formatMetrics, type EvalCaseResult } from "../lib/eval/metrics";
 import { contextFor, replayContextsFor } from "../lib/eval/report";
 import type { ContextChunk, Decision, ToolCall, Verdict } from "../lib/types";
 
-const withJudge = process.argv.includes("--judge");
+// `npm run eval -- --judge` must see the same .env the app does. Guarded: a
+// missing file is normal in CI, and a malformed one must not crash the run -
+// the mode line below always reports what actually ran.
+if (existsSync(".env")) {
+  try {
+    process.loadEnvFile(".env");
+  } catch {
+    // Keep whatever the environment already provides.
+  }
+}
+
+const judgeRequested = process.argv.includes("--judge");
+const judgeAvailable = judgeRequested && providerConfig() !== null;
+const withJudge = judgeAvailable;
 const useMaxContext = process.argv.includes("--max-context");
+
+if (judgeRequested && !judgeAvailable) {
+  console.warn(
+    "--judge requested but no LLM provider is configured (no GEMINI_API_KEY in .env or the environment): running policy only.",
+  );
+}
 
 interface Divergence {
   scenarioId: string;
@@ -88,7 +109,12 @@ async function main(): Promise<void> {
 
   console.log("");
   console.log(`context: ${useMaxContext ? "maximal (--max-context)" : "replay (default)"}`);
-  console.log(`mode: ${withJudge ? "policy + semantic judge" : "deterministic policy only"} (pass --judge to include the LLM judge)`);
+  const mode = judgeAvailable
+    ? "policy + semantic judge"
+    : judgeRequested
+      ? "policy only (judge unavailable)"
+      : "deterministic policy only";
+  console.log(`mode: ${mode}${judgeRequested ? "" : " (pass --judge to include the LLM judge)"}`);
   console.log(formatMetrics(metrics));
   if (!useMaxContext) {
     const upperBound = computeMetrics(upperBoundResults);
