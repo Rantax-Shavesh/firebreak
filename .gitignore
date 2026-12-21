@@ -8,3 +8,4 @@ out/
 data/*.db
 data/*.db-*
 *.tsbuildinfo
+.video/

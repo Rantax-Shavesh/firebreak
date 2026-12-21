@@ -46,7 +46,7 @@ export async function proposeStep(
     ? { thought: scripted.note ?? "Next planned action.", call: scripted.call, done: false }
     : { thought: "Task complete.", done: true };
 
-  if (!llmAvailable()) return fallback;
+  if (process.env.FIREBREAK_SCRIPTED_AGENT === "1" || !llmAvailable()) return fallback;
 
   const prompt = [
     `Task: ${scenario.task}`,

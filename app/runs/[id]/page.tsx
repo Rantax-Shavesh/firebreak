@@ -142,7 +142,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
                 {decision.policyHits.length > 0 ? (
                   <p className="muted small mono">rules: {decision.policyHits.join(", ")}</p>
                 ) : null}
-                {decision.judge ? (
+                {decision.judge && decision.judge.confidence > 0 ? (
                   <details>
                     <summary className="small">Semantic judge · {decision.judge.category} (confidence {(decision.judge.confidence * 100).toFixed(0)}%)</summary>
                     <p className="muted small">{decision.judge.explanation}</p>
