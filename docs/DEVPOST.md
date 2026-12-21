@@ -124,3 +124,17 @@ Policy authoring UI, more tool ecosystems, signed audit logs, multi-agent taint 
 - [ ] Track is AI + Cybersecurity
 - [ ] Every required field is filled
 - [ ] Submitted before Dec 27, 12:00 PM ET
+
+## 12. Additional Devpost questions
+
+### How does your project use AI?
+
+```
+Firebreak uses Google's Gemini API (gemini-3.5-flash-lite) as a semantic judge: for every tool call an AI agent proposes, the model classifies the action's intent (benign, prompt injection, exfiltration, destructive, privilege escalation or fraud) and returns a risk score, a confidence and a short explanation as structured JSON. The LLM is deliberately only one signal - deterministic provenance-aware policy runs first, and the judge can escalate a verdict but never downgrade one. When an API key is configured, the agent itself is also LLM-driven: Gemini plans each next tool call from the task and the context it has read, with a scripted replay fallback so the demo always runs. Around that we use taint tracking for data provenance, fail-closed combination, human-in-the-loop approvals, and an eval harness with labeled scenarios, blind holdout suites and a mutation stress suite.
+```
+
+### Did you build on an existing project? If so, what did you add during the hackathon?
+
+```
+No
+```
