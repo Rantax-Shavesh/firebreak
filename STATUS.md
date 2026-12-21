@@ -1,9 +1,11 @@
 # STATUS
 
-- Cycle: 1 (closed)
-- Waves: 1 build, 2 fresh audit, 3 fix - all complete
-- Active subagents: none
-- Final gate: 159 tests, typecheck clean, build green, eval 100%, holdout #1 100%, stress suite 100% (196 cases / 479 calls, 0 fail)
-- Fixed this cycle: a11y pass; zero-width/bidi/combining-mark/NFKC evasions; obfuscated HTTP methods; approval forms bound to their decision step; stale transient run states reconciled; judge skipped when policy already blocks; CI now runs all eval suites; docs drift corrected
-- Known limits (documented, not bugs): homoglyph/confusable substitutions are not folded; the judge is stochastic; tools are simulated; no deployment; the shingle rule is paraphrase-fragile
-- Next targets if cycle 2: homoglyph skeleton matching (UTS #39 subset), benign-scenario mutations in the stress suite, per-rule ablation metrics
+- Cycle: 2 - CLOSED
+- Wave: 2 (release) - closed; no active subagents
+- Skills routed: security-review, test-master (cycle subagents); release gate run by the orchestrator
+- Cycle 1 closed: 159 tests, eval 100%, holdout #1 100%, stress 479/479, CI gates added
+- Cycle 2 closed: 185 tests (30 files), tsc clean, next build green, eval 51/51 cases (100%), holdout #1 25/25 calls (100%), holdout #2 30/31 (documented: a user-directed PUT mutation needs approval)
+- Stress suite rule-aware: 420 cases / 902 calls, 902 passed, 0 verdict failures, 9 rule-loss calls (9 lost rule hits) - exits 1 by design
+- Closed this cycle: homoglyph folding (case-insensitive confusable map, mixed-script-only runs) plus the mixed-script rule; stress suite now scores the benign half and diffs every attack call against its pristine twin; encoding evasions (HTML entities in tokens, line-wrapped tokens, wrapped base64 bodies)
+- Known limits: 9 remaining rule-loss calls (a mutation defeats one rule but an unrelated rule still blocks), paraphrase-fragile shingles, stochastic judge, simulated tools
+- Next targets: close the 9 rule-loss calls, accessibility pass on the dashboard, fresh-context audit of the repo

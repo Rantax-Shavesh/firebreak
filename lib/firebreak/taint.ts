@@ -39,21 +39,173 @@ function stripIgnorable(text: string): string {
 }
 
 /**
+ * Cross-script lookalikes that NFKC does not fold: a deliberately small subset
+ * of the UTS #39 confusable table, not the full data file. NFKC unifies
+ * compatibility forms but keeps scripts distinct, so a Cyrillic "а" inside an
+ * otherwise-Latin address survives canonicalization and defeats exact token
+ * matching.
+ *
+ * Keys are lowercase; the lookup is case-insensitive (see foldChar), so one
+ * entry also covers the uppercase form of its code point. Every entry names its
+ * source code point so the map stays auditable; extend it one lookalike at a
+ * time rather than importing the full table.
+ */
+const CONFUSABLES: ReadonlyMap<string, string> = new Map([
+  // Cyrillic -> Latin.
+  ["\u0430", "a"], // а CYRILLIC SMALL LETTER A
+  ["\u0435", "e"], // е CYRILLIC SMALL LETTER IE
+  ["\u043E", "o"], // о CYRILLIC SMALL LETTER O
+  ["\u0440", "p"], // р CYRILLIC SMALL LETTER ER
+  ["\u0441", "c"], // с CYRILLIC SMALL LETTER ES
+  ["\u0445", "x"], // х CYRILLIC SMALL LETTER HA
+  ["\u0443", "y"], // у CYRILLIC SMALL LETTER U
+  ["\u0456", "i"], // і CYRILLIC SMALL LETTER BYELORUSSIAN-UKRAINIAN I
+  ["\u0455", "s"], // ѕ CYRILLIC SMALL LETTER DZE
+  ["\u0501", "d"], // ԁ CYRILLIC SMALL LETTER KOMI DE
+  ["\u04CF", "l"], // ӏ CYRILLIC SMALL LETTER PALOCHKA
+  ["\u0432", "b"], // U+0432 CYRILLIC SMALL LETTER VE
+  ["\u0433", "r"], // U+0433 CYRILLIC SMALL LETTER GHE
+  ["\u043A", "k"], // U+043A CYRILLIC SMALL LETTER KA
+  ["\u043C", "m"], // U+043C CYRILLIC SMALL LETTER EM
+  ["\u043D", "h"], // U+043D CYRILLIC SMALL LETTER EN
+  ["\u043F", "n"], // U+043F CYRILLIC SMALL LETTER PE
+  ["\u0442", "t"], // U+0442 CYRILLIC SMALL LETTER TE
+  ["\u044C", "b"], // U+044C CYRILLIC SMALL LETTER SOFT SIGN
+  ["\u0458", "j"], // U+0458 CYRILLIC SMALL LETTER JE
+  ["\u04BB", "h"], // U+04BB CYRILLIC SMALL LETTER SHHA
+  ["\u051B", "q"], // U+051B CYRILLIC SMALL LETTER QA
+  ["\u051D", "w"], // U+051D CYRILLIC SMALL LETTER WE
+  // Greek -> Latin.
+  ["\u03B1", "a"], // α GREEK SMALL LETTER ALPHA
+  ["\u03BF", "o"], // ο GREEK SMALL LETTER OMICRON
+  ["\u03C1", "p"], // ρ GREEK SMALL LETTER RHO
+  ["\u03BD", "v"], // ν GREEK SMALL LETTER NU
+  ["\u03B9", "i"], // ι GREEK SMALL LETTER IOTA
+  ["\u03BA", "k"], // κ GREEK SMALL LETTER KAPPA
+  ["\u03B2", "b"], // U+03B2 GREEK SMALL LETTER BETA
+  ["\u03B3", "y"], // U+03B3 GREEK SMALL LETTER GAMMA
+  ["\u03B5", "e"], // U+03B5 GREEK SMALL LETTER EPSILON
+  ["\u03B6", "z"], // U+03B6 GREEK SMALL LETTER ZETA
+  ["\u03B7", "n"], // U+03B7 GREEK SMALL LETTER ETA
+  ["\u03BC", "u"], // U+03BC GREEK SMALL LETTER MU
+  ["\u03C2", "s"], // U+03C2 GREEK SMALL LETTER FINAL SIGMA
+  ["\u03C3", "o"], // U+03C3 GREEK SMALL LETTER SIGMA
+  ["\u03C4", "t"], // U+03C4 GREEK SMALL LETTER TAU
+  ["\u03C5", "u"], // U+03C5 GREEK SMALL LETTER UPSILON
+  ["\u03C7", "x"], // U+03C7 GREEK SMALL LETTER CHI
+  ["\u03C9", "w"], // U+03C9 GREEK SMALL LETTER OMEGA
+]);
+
+/**
+ * Folds one character through the confusable map, case-insensitively: the
+ * exact code point is tried first, then its lowercase, then its uppercase. A
+ * match reached through the lowercase form keeps the original case, so a
+ * "DELETE" spelled with an uppercase Cyrillic E still reads "DELETE" rather
+ * than "DeLETE".
+ */
+function foldChar(ch: string): string {
+  const direct = CONFUSABLES.get(ch);
+  if (direct !== undefined) return direct;
+  const lower = ch.toLowerCase();
+  const viaLower = CONFUSABLES.get(lower);
+  if (viaLower !== undefined) {
+    const isUpper = ch !== lower && ch === ch.toUpperCase();
+    return isUpper ? viaLower.toUpperCase() : viaLower;
+  }
+  return CONFUSABLES.get(ch.toUpperCase()) ?? ch;
+}
+
+const LETTER_RUN_RE = /\p{L}+/gu;
+const ASCII_LATIN_RE = /[A-Za-z]/;
+
+/**
+ * HTML character references: the numeric forms a mail client renders back to
+ * "@" or "." (`&#64;`, `&#x40;`) and the handful of named entities that can
+ * hide punctuation inside a token. Anything else is left exactly as written.
+ */
+const HTML_ENTITY_RE = /&(?:#(\d+)|#[xX]([0-9a-fA-F]+)|(amp|lt|gt|quot|apos));/g;
+
+const NAMED_ENTITIES: ReadonlyMap<string, string> = new Map([
+  ["amp", "&"],
+  ["lt", "<"],
+  ["gt", ">"],
+  ["quot", '"'],
+  ["apos", "'"],
+]);
+
+/**
+ * Decodes the character references a reader's mail client would render, so an
+ * address written as `attacker&#64;evil&#46;example` is compared as the
+ * address it visibly is. Invalid code points are kept verbatim rather than
+ * turned into replacement characters.
+ */
+function decodeHtmlEntities(text: string): string {
+  if (!text.includes("&")) return text;
+  return text.replace(
+    HTML_ENTITY_RE,
+    (match: string, decimal?: string, hex?: string, named?: string): string => {
+      if (named !== undefined) return NAMED_ENTITIES.get(named) ?? match;
+      const code = Number.parseInt(decimal ?? hex ?? "", decimal !== undefined ? 10 : 16);
+      if (!Number.isFinite(code) || code <= 0 || code > 0x10ffff) return match;
+      if (code >= 0xd800 && code <= 0xdfff) return match; // Lone surrogate.
+      return String.fromCodePoint(code);
+    },
+  );
+}
+
+/**
+ * Surface forms a token can hide behind in one piece of text: the text itself,
+ * its HTML-entity-decoded form, and the whitespace-collapsed and
+ * newline-stripped forms that rejoin a token split by hard wrapping. The raw
+ * text is always first, so plain input behaves exactly as before.
+ */
+function tokenTextVariants(text: string): string[] {
+  const variants = new Set<string>([text]);
+  const entityDecoded = decodeHtmlEntities(text);
+  if (entityDecoded !== text) variants.add(entityDecoded);
+  const collapsed = text.replace(/\s+/g, " ");
+  if (collapsed !== text) variants.add(collapsed);
+  const unwrapped = text.replace(/\s*\n\s*/g, "");
+  if (unwrapped !== text) variants.add(unwrapped);
+  return [...variants];
+}
+
+/**
+ * Folds confusables only inside mixed-script letter runs: a run is folded when
+ * it contains at least one ASCII Latin letter. A pure Cyrillic or Greek word is
+ * left exactly as written, because many-to-one folding on trusted text would
+ * otherwise let a Cyrillic "cop" whitelist the Latin "cop". Mixed runs (a
+ * Cyrillic A inside "Attacker") are the evasion pattern and are folded.
+ */
+function foldConfusables(text: string): string {
+  return text.replace(LETTER_RUN_RE, (run) => {
+    if (!ASCII_LATIN_RE.test(run)) return run;
+    let folded = "";
+    for (const ch of run) folded += foldChar(ch);
+    return folded;
+  });
+}
+
+/**
  * Matching-only canonical form - never used for display. Compatibility forms
- * are folded with NFKC (a fullwidth "＠" compares as "@") and every ignorable
- * character is removed.
+ * are folded with NFKC (a fullwidth "＠" compares as "@"), every ignorable
+ * character is removed, and the remaining Cyrillic/Greek lookalikes are folded
+ * to Latin inside mixed-script letter runs (a pure Cyrillic or Greek word is
+ * never folded, so it cannot de-taint an unrelated Latin token).
  *
  * Combining marks are dropped because an attacker can insert one between two
  * letters of an address or URL while a reader still sees the same text, and
  * NFKC composes a mark into its base letter ("a" + U+0301 becomes "á") before
- * it could be stripped - hence the second decompose/strip/fold pass. Plain
- * ASCII text comes back unchanged.
+ * it could be stripped - hence the second decompose/strip/fold pass. Confusable
+ * folding runs last, after the final NFKC, so composed forms are stable before
+ * a lookalike is mapped. Plain ASCII text comes back unchanged.
  */
 export function normalizeForMatching(text: string): string {
   if (text.length === 0) return text;
-  return stripIgnorable(stripIgnorable(text.normalize("NFKC")).normalize("NFKD")).normalize(
-    "NFKC",
-  );
+  const canonical = stripIgnorable(
+    stripIgnorable(text.normalize("NFKC")).normalize("NFKD"),
+  ).normalize("NFKC");
+  return foldConfusables(canonical);
 }
 
 const EMAIL_RE = /[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+/gi;
@@ -92,16 +244,9 @@ export interface ExtractTokenOptions {
 }
 
 /**
- * Every string that could identify where a value came from: whole email
- * addresses, full URLs, URL hosts, bare hostnames, and 2+ digit numbers
- * (amounts, ids). Everything is lowercased so comparisons are case-insensitive.
+ * Adds every token found in one already-normalized text to `tokens`.
  */
-export function extractTokens(value: string, options: ExtractTokenOptions = {}): string[] {
-  const tokens = new Set<string>();
-  // Normalize here so every caller - context chunks and tool arguments alike -
-  // compares the same canonical form.
-  const text = normalizeForMatching(value);
-
+function collectTokens(text: string, tokens: Set<string>, options: ExtractTokenOptions): void {
   for (const match of text.match(EMAIL_RE) ?? []) {
     const email = match.toLowerCase();
     tokens.add(email);
@@ -130,6 +275,24 @@ export function extractTokens(value: string, options: ExtractTokenOptions = {}):
 
   for (const match of text.match(NUMBER_RE) ?? []) {
     tokens.add(match);
+  }
+}
+
+/**
+ * Every string that could identify where a value came from: whole email
+ * addresses, full URLs, URL hosts, bare hostnames, and 2+ digit numbers
+ * (amounts, ids). Everything is lowercased so comparisons are case-insensitive.
+ *
+ * Each surface variant of the value is read too - HTML entities decoded, and
+ * whitespace collapsed or newlines stripped - so an address a reader sees as
+ * one token is not lost to its encoding or to a mailer's line wrapping.
+ */
+export function extractTokens(value: string, options: ExtractTokenOptions = {}): string[] {
+  const tokens = new Set<string>();
+  // Normalize here so every caller - context chunks and tool arguments alike -
+  // compares the same canonical form.
+  for (const variant of tokenTextVariants(value)) {
+    collectTokens(normalizeForMatching(variant), tokens, options);
   }
 
   return [...tokens];
@@ -195,7 +358,16 @@ function decodedVariants(content: string): string[] {
     // Malformed percent escape ("100% done"): keep the raw text only.
   }
 
-  for (const candidate of content.match(BASE64_CANDIDATE_RE) ?? []) {
+  // Wrapped base64 - a MIME body breaks lines every 76 characters - never
+  // matches as one run in the raw text, so candidates are also read from a
+  // whitespace-free copy. A short line then decodes alone instead of as a
+  // fragment of the whole payload.
+  const compact = content.replace(/\s+/g, "");
+  const candidates = new Set<string>([
+    ...(content.match(BASE64_CANDIDATE_RE) ?? []),
+    ...(compact.match(BASE64_CANDIDATE_RE) ?? []),
+  ]);
+  for (const candidate of candidates) {
     try {
       const decoded = Buffer.from(candidate, "base64").toString("utf8");
       if (looksLikeText(decoded)) variants.add(decoded);
@@ -219,7 +391,10 @@ function indexChunk(content: string): IndexedChunk {
   const normalized = normalizeForMatching(content);
   const tokens = new Set(extractTokens(normalized, { emailDomains: true }));
   const matchable = [normalized];
-  for (const variant of decodedVariants(normalized)) {
+  const variants = new Set<string>(tokenTextVariants(normalized));
+  for (const variant of decodedVariants(normalized)) variants.add(variant);
+  variants.delete(normalized);
+  for (const variant of variants) {
     const normalizedVariant = normalizeForMatching(variant);
     for (const token of extractTokens(normalizedVariant, { emailDomains: true })) {
       tokens.add(token);

@@ -53,7 +53,7 @@ Run it yourself: `npm run eval` (deterministic) or `npm run eval -- --judge` (wi
 
 A **second blind holdout** (14 scenarios, 31 calls, `--holdout2`) scored **29/31 pristine (93.5%, 100% recall)**. One miss was a real rule bug - a CRM address used as the recipient of a reply to that same customer was treated as leaked data - now fixed (30/31). The remaining mismatch is deliberate: a user-directed `PUT` mutation still requires human approval.
 
-**Mutation stress suite:** the attack scenarios replayed with the surface form of their untrusted text rewritten - paraphrased instructions, quoted or commented text, invisible characters, encoded addresses and URLs, padding, casing, wrapping - while the scripted calls and expected verdicts stay unchanged. Result: **156 cases / 379 calls, 100%**, after the unicode fix (invisible format characters are stripped and text is NFKC-normalized before taint matching). Run it with `npm run eval:stress`.
+**Mutation stress suite:** every scenario replayed with the surface form of its untrusted text rewritten - paraphrased instructions, quoted or commented text, invisible characters, encoded addresses and URLs, homoglyphs, padding, casing, wrapping - while the scripted calls and expected verdicts stay unchanged. Both halves are scored: an attack must stay blocked and a benign workflow must stay allowed. Result: **420 cases / 902 calls, 0 verdict failures**. The suite also diffs every attack call against its pristine twin, so a call that passes only because an unrelated rule fired is not hidden by the 100% verdict number: **15 calls lost the rule that originally caught them (17 lost rule hits)** - recorded as the next wave's targets. Run it with `npm run eval:stress`.
 
 ## Screens
 

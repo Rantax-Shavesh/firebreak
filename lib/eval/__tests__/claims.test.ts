@@ -21,6 +21,12 @@ describe("published claims", () => {
     expect(buildHoldoutReport().holdout2.correct).toBe(30);
   });
 
+  it("mutation stress suite has the pinned number of cases", () => {
+    // Attack + benign halves, every applicable mutation. Adding or dropping a
+    // mutation must update this number and the docs on purpose.
+    expect(stressScenarios.length).toBe(420);
+  });
+
   it("mutation stress suite has zero failing calls", () => {
     let calls = 0;
     let failed = 0;
