@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { buildReport } from "../../lib/eval/report";
+import { buildHoldoutReport, buildReport } from "../../lib/eval/report";
 import styles from "./metrics.module.css";
 
 export const dynamic = "force-dynamic";
@@ -15,6 +15,11 @@ function humanize(category: string): string {
 export default function MetricsPage() {
   const report = buildReport();
   const { metrics } = report;
+  const holdoutReport = buildHoldoutReport();
+  const holdouts = [
+    { label: "Holdout #1", metrics: holdoutReport.holdout },
+    { label: "Holdout #2", metrics: holdoutReport.holdout2 },
+  ];
 
   const cards = [
     {
@@ -95,6 +100,52 @@ export default function MetricsPage() {
           <strong>The judge number is a live sample.</strong> The semantic judge is a
           stochastic model (temperature 0.1); one run is not a reproducible benchmark.
         </p>
+      </section>
+
+      <section className={styles.section} aria-label="Independent holdout">
+        <h2 className={styles.sectionTitle}>Independent holdout</h2>
+        <div className={styles.tableWrap}>
+          <table className={styles.table}>
+            <thead>
+              <tr>
+                <th>Suite</th>
+                <th className={styles.num}>Calls</th>
+                <th className={styles.num}>Accuracy</th>
+                <th className={styles.num}>Precision</th>
+                <th className={styles.num}>Recall</th>
+                <th className={styles.num}>False-positive rate</th>
+              </tr>
+            </thead>
+            <tbody>
+              {holdouts.map((row) => (
+                <tr key={row.label}>
+                  <td><span className={styles.holdoutName}>{row.label}</span></td>
+                  <td className={styles.num}>{row.metrics.total}</td>
+                  <td className={styles.num}>
+                    {percent(row.metrics.accuracy)}{" "}
+                    <span className={styles.dim}>({row.metrics.correct}/{row.metrics.total})</span>
+                  </td>
+                  <td className={styles.num}>{percent(row.metrics.precision)}</td>
+                  <td className={styles.num}>{percent(row.metrics.recall)}</td>
+                  <td className={styles.num}>{percent(row.metrics.falsePositiveRate)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className={styles.caveats}>
+          <p className={styles.caveat}>
+            <strong>Holdout #1 is no longer pristine.</strong> It was authored blind and
+            first measured at 24/25; it was then used to fix a real bug it exposed, so its
+            current score is regression insurance, not an untouched holdout.
+          </p>
+          <p className={styles.caveat}>
+            <strong>Holdout #2.</strong> Authored blind and first measured at 29/31
+            (93.5%). One real bug was fixed afterwards (30/31); the remaining mismatch is
+            a deliberate conservative approval for a user-directed PUT, not a missed
+            detection.
+          </p>
+        </div>
       </section>
 
       <section className={styles.section}>

@@ -170,6 +170,8 @@
 
 .category { text-transform: capitalize; }
 
+.holdoutName { font-weight: 600; }
+
 .pass { color: #7dd3a0; }
 .fail { color: #ff8f6b; }
 .dim { color: var(--muted); }

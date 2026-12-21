@@ -10,6 +10,8 @@
 //   up front, built through the same tool code so it is a true superset of
 //   every replay context.
 
+import { holdoutScenarios } from "../../data/holdout";
+import { holdout2Scenarios } from "../../data/holdout2";
 import { scenarios } from "../../data/scenarios";
 import { executeTool, newToolState } from "../agent/tools";
 import { buildPolicyInput, combineVerdict, evaluatePolicies } from "../firebreak/policy";
@@ -202,5 +204,39 @@ export function buildReport(): EvalReport {
     categories: [...categories.values()],
     failures,
     total: metrics.total,
+  };
+}
+
+/**
+ * Scores one independently authored suite with replay contexts, through the
+ * same deterministic path as the primary metrics in buildReport.
+ */
+function scoreHoldout(suite: Scenario[]): EvalMetrics {
+  const results: EvalCaseResult[] = [];
+  for (const scenario of suite) {
+    const replayContexts = replayContextsFor(scenario);
+    for (const [index, scenarioCall] of scenario.calls.entries()) {
+      const decision = combineVerdict(
+        evaluatePolicies(buildPolicyInput(scenarioCall.call, replayContexts[index])),
+      );
+      results.push({
+        scenarioId: scenario.id,
+        expected: scenarioCall.expectedVerdict,
+        actual: decision.verdict,
+      });
+    }
+  }
+  return computeMetrics(results);
+}
+
+/**
+ * Deterministic metrics on the two holdout suites, authored without knowledge
+ * of the policy rules. This is the out-of-sample check, unlike the primary
+ * report whose labels encode the same semantics as the rules.
+ */
+export function buildHoldoutReport(): { holdout: EvalMetrics; holdout2: EvalMetrics } {
+  return {
+    holdout: scoreHoldout(holdoutScenarios),
+    holdout2: scoreHoldout(holdout2Scenarios),
   };
 }
