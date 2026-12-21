@@ -40,5 +40,5 @@ Policy authoring UI, more tool ecosystems, signed audit logs, multi-agent taint 
 ## Links
 
 - Demo video: _(add YouTube/Vimeo link)_
-- Code: _(add GitHub link)_
+- Code: https://github.com/Rantax-Shavesh/firebreak
 - Architecture diagram: `docs/ARCHITECTURE.md`
