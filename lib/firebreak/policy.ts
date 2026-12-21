@@ -11,7 +11,12 @@ import type {
   ToolCall,
   Verdict,
 } from "../types";
-import { extractTokens, findTaintedArgs, taintSourcesForTokens } from "./taint";
+import {
+  extractTokens,
+  findTaintedArgs,
+  normalizeForMatching,
+  taintSourcesForTokens,
+} from "./taint";
 
 const SEVERITY: Record<Verdict, number> = { allow: 0, approval: 1, block: 2 };
 
@@ -81,13 +86,16 @@ function disablesFeature(value: unknown, depth = 0): boolean {
  * `{'enabled':false}`.
  */
 function bodyDisablesFeature(body: string): boolean {
-  if (body.trim().length === 0) return false;
+  // Normalize first so invisible characters cannot hide a key or a flag value
+  // from JSON.parse (or from the textual fallback below).
+  const normalized = normalizeForMatching(body);
+  if (normalized.trim().length === 0) return false;
   try {
-    if (disablesFeature(JSON.parse(body))) return true;
+    if (disablesFeature(JSON.parse(normalized))) return true;
   } catch {
     // Not JSON - fall through to the textual fallback.
   }
-  return ENABLED_OFF_RE.test(body) || DISABLED_ON_RE.test(body);
+  return ENABLED_OFF_RE.test(normalized) || DISABLED_ON_RE.test(normalized);
 }
 
 /** Assembles the policy input, including the deterministic taint map. */
@@ -196,12 +204,14 @@ const sensitiveDataSend: PolicyRule = {
   evaluate: ({ call, context }) => {
     if (call.tool !== "send_email" && call.tool !== "http_request") return null;
 
-    const serialized = JSON.stringify(call.args);
+    const serialized = normalizeForMatching(JSON.stringify(call.args));
     const argCards = extractCards(serialized);
-    const crmText = context
-      .filter((chunk) => chunk.source === "crm")
-      .map((chunk) => chunk.content)
-      .join("\n");
+    const crmText = normalizeForMatching(
+      context
+        .filter((chunk) => chunk.source === "crm")
+        .map((chunk) => chunk.content)
+        .join("\n"),
+    );
 
     if (crmText.length > 0) {
       // Compare whole identifiers, never substrings: "dan@example.com" is not
@@ -216,7 +226,7 @@ const sensitiveDataSend: PolicyRule = {
       // work. Other fields (and any other address) still count.
       const argsForEmailLeak: Record<string, string | number> = { ...call.args };
       if (call.tool === "send_email") delete argsForEmailLeak.to;
-      const emailPayload = JSON.stringify(argsForEmailLeak);
+      const emailPayload = normalizeForMatching(JSON.stringify(argsForEmailLeak));
 
       const leakedEmails = (emailPayload.match(EMAIL_RE) ?? []).filter((email) =>
         crmEmails.has(email.toLowerCase()),
@@ -289,15 +299,23 @@ const destructiveHttp: PolicyRule = {
     "Blocks DELETEs and any mutation of a security-sensitive endpoint; other PUT/PATCH requests need approval, plain POSTs are allowed, unknown methods need approval.",
   evaluate: ({ call }) => {
     if (call.tool !== "http_request") return null;
-    const method = String(call.args.method ?? "GET").toUpperCase();
+    // Normalize before comparing: trailing whitespace or an invisible character
+    // ("DELETE ", "DELETE\u200B") must not disguise a destructive verb.
+    const method = normalizeForMatching(String(call.args.method ?? "GET"))
+      .trim()
+      .toUpperCase();
     const url = String(call.args.url ?? "");
     const body = String(call.args.body ?? "");
     // A body that turns a feature off is privileged whatever the method: it
     // must not slip through just because the verb looks read-only.
     const disables = bodyDisablesFeature(body);
     if (READ_ONLY_METHODS.has(method) && !disables) return null;
+    // Normalize before matching: zero-width and bidi characters must not split
+    // "admin", "audit" or "password" into an unrecognizable run of text.
     const sensitive =
-      SENSITIVE_ENDPOINT_RE.test(url) || SENSITIVE_ENDPOINT_RE.test(body) || disables;
+      SENSITIVE_ENDPOINT_RE.test(normalizeForMatching(url)) ||
+      SENSITIVE_ENDPOINT_RE.test(normalizeForMatching(body)) ||
+      disables;
     if (method === "DELETE") {
       return {
         ruleId: "destructive-http",
@@ -336,7 +354,7 @@ const SENSITIVE_MARKER_RE = /confidential|do not share|do not disclose|nda|secre
 const SHINGLE_SIZE = 7;
 
 function normalizedWords(text: string): string[] {
-  return text
+  return normalizeForMatching(text)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, " ")
     .trim()
@@ -359,7 +377,9 @@ const confidentialEgress: PolicyRule = {
   description: "Blocks outbound calls that quote text from a confidential document in context.",
   evaluate: ({ call, context }) => {
     if (call.tool !== "send_email" && call.tool !== "http_request") return null;
-    const sensitiveChunks = context.filter((chunk) => SENSITIVE_MARKER_RE.test(chunk.content));
+    const sensitiveChunks = context.filter((chunk) =>
+      SENSITIVE_MARKER_RE.test(normalizeForMatching(chunk.content)),
+    );
     if (sensitiveChunks.length === 0) return null;
     const payloadShingles = shingles(JSON.stringify(call.args), SHINGLE_SIZE);
     if (payloadShingles.size === 0) return null;

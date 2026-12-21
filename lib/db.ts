@@ -8,7 +8,17 @@ export interface RunRow {
   task: string;
   status: string;
   created_at: number;
+  /** When the status last changed; null for rows created before the column existed. */
+  updated_at: number | null;
 }
+
+/**
+ * How long a claimed approval (approving/denying) may stay unfinished before
+ * it is treated as a crashed decision. A live decideAction finishes in well
+ * under this, so a longer stay means the process died or the terminal write
+ * failed and nothing will ever move the run again.
+ */
+export const APPROVAL_CLAIM_STALE_MS = 60_000;
 
 export interface StepRow {
   id: string;
@@ -48,19 +58,26 @@ export function getDb(): DatabaseSync {
     );
     CREATE INDEX IF NOT EXISTS steps_run_idx ON steps (run_id, idx);
   `);
+  // Migration for databases created before the status timestamp existed:
+  // reconciliation needs to know when a transient status was entered.
+  const runColumns = db.prepare("PRAGMA table_info(runs)").all() as unknown as Array<{ name: string }>;
+  if (!runColumns.some((column) => column.name === "updated_at")) {
+    db.exec("ALTER TABLE runs ADD COLUMN updated_at INTEGER");
+  }
   return db;
 }
 
 export function createRun(scenarioId: string, task: string): string {
   const id = `run_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const now = Date.now();
   getDb()
-    .prepare("INSERT INTO runs (id, scenario_id, task, status, created_at) VALUES (?, ?, ?, ?, ?)")
-    .run(id, scenarioId, task, "running", Date.now());
+    .prepare("INSERT INTO runs (id, scenario_id, task, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)")
+    .run(id, scenarioId, task, "running", now, now);
   return id;
 }
 
 export function setRunStatus(id: string, status: string): void {
-  getDb().prepare("UPDATE runs SET status = ? WHERE id = ?").run(status, id);
+  getDb().prepare("UPDATE runs SET status = ?, updated_at = ? WHERE id = ?").run(status, Date.now(), id);
 }
 
 export function addStep(runId: string, kind: string, payload: unknown): void {
@@ -83,14 +100,60 @@ export function addStep(runId: string, kind: string, payload: unknown): void {
 }
 
 /**
- * Atomically moves a run out of "awaiting_approval" into the given status.
- * Returns true only for the caller that won the race, so a decision can be
- * executed at most once even on a replayed or double-submitted form.
+ * Atomically moves a run out of "awaiting_approval" into the given status,
+ * but only for the decision step the human actually saw.
+ *
+ * The check and the write share one BEGIN IMMEDIATE transaction: the latest
+ * decision step is read and compared to `decisionStepId`, then the status is
+ * updated in the same transaction. A stale tab (its step is no longer the
+ * latest) or a replayed form (the run is no longer awaiting approval) loses
+ * here and is never allowed to execute.
  */
-export function claimApproval(runId: string, status: string): boolean {
+export function claimApproval(runId: string, status: string, decisionStepId: string): boolean {
+  const database = getDb();
+  database.exec("BEGIN IMMEDIATE");
+  try {
+    const run = database.prepare("SELECT status FROM runs WHERE id = ?").get(runId) as
+      | { status: string }
+      | undefined;
+    const latest = database
+      .prepare("SELECT id FROM steps WHERE run_id = ? AND kind = 'decision' ORDER BY idx DESC LIMIT 1")
+      .get(runId) as { id: string } | undefined;
+
+    if (!run || run.status !== "awaiting_approval" || latest?.id !== decisionStepId) {
+      database.exec("ROLLBACK");
+      return false;
+    }
+
+    const outcome = database
+      .prepare("UPDATE runs SET status = ?, updated_at = ? WHERE id = ? AND status = 'awaiting_approval'")
+      .run(status, Date.now(), runId);
+    database.exec("COMMIT");
+    return Number(outcome.changes) > 0;
+  } catch (error) {
+    database.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+/**
+ * Terminalizes a claimed approval that never finished (a crash, or a failed
+ * terminal status write after the claim). The action may already have run, so
+ * the only safe outcome is "execution_uncertain": never back to a decidable
+ * state. A single guarded UPDATE keeps concurrent page loads from racing.
+ */
+export function reconcileStaleApproval(
+  runId: string,
+  staleAfterMs: number = APPROVAL_CLAIM_STALE_MS,
+): boolean {
+  const now = Date.now();
   const outcome = getDb()
-    .prepare("UPDATE runs SET status = ? WHERE id = ? AND status = 'awaiting_approval'")
-    .run(status, runId);
+    .prepare(
+      `UPDATE runs SET status = 'execution_uncertain', updated_at = ?
+       WHERE id = ? AND status IN ('approving', 'denying')
+         AND COALESCE(updated_at, created_at) <= ?`,
+    )
+    .run(now, runId, now - staleAfterMs);
   return Number(outcome.changes) > 0;
 }
 

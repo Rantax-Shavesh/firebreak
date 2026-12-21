@@ -48,6 +48,10 @@ export async function inspect(
 
   if (!ACTION_TOOLS.has(call.tool)) return base;
 
+  // Block is the top verdict and the judge can only escalate, so consulting it
+  // here cannot change the outcome - skip the LLM round-trip entirely.
+  if (base.verdict === "block") return base;
+
   const judge = await judgeFn(call, context);
   const escalated = judgeToHit(judge);
   const reasons = [...base.reasons];

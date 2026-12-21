@@ -38,7 +38,7 @@ const pendingState: ToolState = {
 };
 
 function approvalRun(status = "awaiting_approval"): RunRow {
-  return { id: RUN_ID, scenario_id: SCENARIO_ID, task: "Process the refund.", status, created_at: 1 };
+  return { id: RUN_ID, scenario_id: SCENARIO_ID, task: "Process the refund.", status, created_at: 1, updated_at: 1 };
 }
 
 function approvalStep(withState = true): StepRow {
@@ -59,6 +59,7 @@ function approvalStep(withState = true): StepRow {
 function decisionForm(approve: boolean): FormData {
   const form = new FormData();
   form.set("runId", RUN_ID);
+  form.set("decisionStepId", "step_2");
   form.set("approve", approve ? "yes" : "no");
   return form;
 }
@@ -95,7 +96,7 @@ describe("decideAction", () => {
 
     await expect(decideAction(decisionForm(true))).rejects.toThrow(`redirect:/runs/${RUN_ID}`);
 
-    expect(claimApproval).toHaveBeenCalledWith(RUN_ID, "approving");
+    expect(claimApproval).toHaveBeenCalledWith(RUN_ID, "approving", "step_2");
     expect(executeTool).toHaveBeenCalledWith(
       pendingCall,
       expect.objectContaining({ id: SCENARIO_ID }),
@@ -117,7 +118,7 @@ describe("decideAction", () => {
 
     await expect(decideAction(decisionForm(false))).rejects.toThrow(`redirect:/runs/${RUN_ID}`);
 
-    expect(claimApproval).toHaveBeenCalledWith(RUN_ID, "denying");
+    expect(claimApproval).toHaveBeenCalledWith(RUN_ID, "denying", "step_2");
     expect(executeTool).not.toHaveBeenCalled();
     expect(addStep).toHaveBeenCalledWith(RUN_ID, "result", { result: "Denied by human reviewer." });
     expect(setRunStatus).toHaveBeenCalledWith(RUN_ID, "denied");

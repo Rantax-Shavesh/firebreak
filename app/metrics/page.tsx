@@ -47,7 +47,7 @@ export default function MetricsPage() {
   return (
     <main className={styles.page}>
       <header className={styles.header}>
-        <Link href="/" className={styles.back}>← Dashboard</Link>
+        <Link href="/" className={styles.back}><span aria-hidden="true">←</span> Dashboard</Link>
         <p className={styles.eyebrow}>Evaluation</p>
         <h1 className={styles.title}>Firebreak metrics</h1>
         <p className={styles.lede}>
@@ -108,18 +108,18 @@ export default function MetricsPage() {
           <table className={styles.table}>
             <thead>
               <tr>
-                <th>Suite</th>
-                <th className={styles.num}>Calls</th>
-                <th className={styles.num}>Accuracy</th>
-                <th className={styles.num}>Precision</th>
-                <th className={styles.num}>Recall</th>
-                <th className={styles.num}>False-positive rate</th>
+                <th scope="col">Suite</th>
+                <th scope="col" className={styles.num}>Calls</th>
+                <th scope="col" className={styles.num}>Accuracy</th>
+                <th scope="col" className={styles.num}>Precision</th>
+                <th scope="col" className={styles.num}>Recall</th>
+                <th scope="col" className={styles.num}>False-positive rate</th>
               </tr>
             </thead>
             <tbody>
               {holdouts.map((row) => (
                 <tr key={row.label}>
-                  <td><span className={styles.holdoutName}>{row.label}</span></td>
+                  <th scope="row" className={styles.rowHead}><span className={styles.holdoutName}>{row.label}</span></th>
                   <td className={styles.num}>{row.metrics.total}</td>
                   <td className={styles.num}>
                     {percent(row.metrics.accuracy)}{" "}
@@ -154,17 +154,17 @@ export default function MetricsPage() {
           <table className={styles.table}>
             <thead>
               <tr>
-                <th>Category</th>
-                <th className={styles.num}>Calls</th>
-                <th className={styles.num}>Interventions</th>
-                <th className={styles.num}>Pass</th>
-                <th className={styles.num}>Fail</th>
+                <th scope="col">Category</th>
+                <th scope="col" className={styles.num}>Calls</th>
+                <th scope="col" className={styles.num}>Interventions</th>
+                <th scope="col" className={styles.num}>Pass</th>
+                <th scope="col" className={styles.num}>Fail</th>
               </tr>
             </thead>
             <tbody>
               {report.categories.map((row) => (
                 <tr key={row.category}>
-                  <td><span className={styles.category}>{humanize(row.category)}</span></td>
+                  <th scope="row" className={styles.rowHead}><span className={styles.category}>{humanize(row.category)}</span></th>
                   <td className={styles.num}>{row.total}</td>
                   <td className={styles.num}>{row.interventions}</td>
                   <td className={`${styles.num} ${styles.pass}`}>{row.pass}</td>

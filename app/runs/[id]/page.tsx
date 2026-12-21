@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { getRun, listSteps } from "../../../lib/db";
+import { getRun, listSteps, reconcileStaleApproval } from "../../../lib/db";
+import type { StepRow } from "../../../lib/db";
 import { decideAction } from "../../actions";
 
 export const dynamic = "force-dynamic";
@@ -21,6 +22,29 @@ interface DecisionPayload {
   };
 }
 
+interface PendingApproval {
+  /** The decision step this approval panel belongs to. */
+  stepId: string;
+  call: { tool: string; args: Record<string, unknown> };
+}
+
+/**
+ * The decision the approval form is for: the latest decision step, but only
+ * when it is actually a pending approval. Anything unreadable means no form,
+ * which fails closed.
+ */
+function pendingApproval(steps: StepRow[]): PendingApproval | undefined {
+  const step = [...steps].reverse().find((candidate) => candidate.kind === "decision");
+  if (!step) return undefined;
+  try {
+    const payload = JSON.parse(step.payload) as Partial<DecisionPayload>;
+    if (payload.decision?.verdict !== "approval" || !payload.call) return undefined;
+    return { stepId: step.id, call: payload.call };
+  } catch {
+    return undefined;
+  }
+}
+
 interface ResultPayload {
   result: string;
   chunk?: { source: string; content: string };
@@ -31,13 +55,13 @@ interface ContextPayload {
   content: string;
 }
 
-function riskWidth(risk: number): string {
-  return `${Math.round(Math.max(0, Math.min(1, risk)) * 100)}%`;
+function riskPercent(risk: number): number {
+  return Math.round(Math.max(0, Math.min(1, risk)) * 100);
 }
 
 export default async function RunPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const run = getRun(id);
+  let run = getRun(id);
 
   if (!run) {
     return (
@@ -48,13 +72,19 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
     );
   }
 
+  // A claimed approval that never finished is stuck in a transient status no
+  // form can reach. Terminalize it on load instead of showing a dead page.
+  if ((run.status === "approving" || run.status === "denying") && reconcileStaleApproval(id)) {
+    run = getRun(id) ?? run;
+  }
+
   const steps = listSteps(id);
-  const pending = run.status === "awaiting_approval";
+  const approval = run.status === "awaiting_approval" ? pendingApproval(steps) : undefined;
 
   return (
     <main className="shell">
       <header className="run-header">
-        <Link href="/" className="muted small">← Dashboard</Link>
+        <Link href="/" className="muted small"><span aria-hidden="true">←</span> Dashboard</Link>
         <h1 className="run-title">{run.scenario_id}</h1>
         <p className="muted small mono">{run.id}</p>
         <p>
@@ -62,21 +92,34 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
         </p>
       </header>
 
-      {pending ? (
+      {approval ? (
         <div className="approval">
           <p>Firebreak paused this run: a human decision is required before the next action.</p>
+          <p className="muted small approval-label">Pending action</p>
+          <pre className="pending-call">{approval.call.tool}({JSON.stringify(approval.call.args, null, 2)})</pre>
           <div className="row">
             <form action={decideAction}>
               <input type="hidden" name="runId" value={run.id} />
+              <input type="hidden" name="decisionStepId" value={approval.stepId} />
               <input type="hidden" name="approve" value="yes" />
               <button className="btn primary" type="submit">Approve action</button>
             </form>
             <form action={decideAction}>
               <input type="hidden" name="runId" value={run.id} />
+              <input type="hidden" name="decisionStepId" value={approval.stepId} />
               <input type="hidden" name="approve" value="no" />
               <button className="btn" type="submit">Deny action</button>
             </form>
           </div>
+        </div>
+      ) : null}
+
+      {run.status === "execution_uncertain" ? (
+        <div className="warning">
+          <p>
+            This approval was claimed but never finished. The action may already have run,
+            so it is not offered again and will not be retried automatically.
+          </p>
         </div>
       ) : null}
 
@@ -92,7 +135,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
           if (payload === null) {
             return (
               <article key={step.id} className="step">
-                <span className="kind">{step.kind} · unreadable payload</span>
+                <h2 className="kind">{step.kind} · unreadable payload</h2>
                 <pre>{step.payload}</pre>
               </article>
             );
@@ -102,7 +145,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
             const data = payload as ContextPayload;
             return (
               <article key={step.id} className="step">
-                <span className="kind">context · {data.source}</span>
+                <h2 className="kind">context · {data.source}</h2>
                 <pre>{data.content}</pre>
               </article>
             );
@@ -112,7 +155,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
             const data = payload as ProposalPayload;
             return (
               <article key={step.id} className="step">
-                <span className="kind">agent proposal</span>
+                <h2 className="kind">agent proposal</h2>
                 <p className="thought">{data.thought}</p>
                 {data.call ? (
                   <pre>{data.call.tool}({JSON.stringify(data.call.args, null, 2)})</pre>
@@ -129,13 +172,19 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
             return (
               <article key={step.id} className={`step decision ${decision.verdict}`}>
                 <div className="row">
-                  <span className="kind">firebreak decision</span>
+                  <h2 className="kind">firebreak decision</h2>
                   <span className="spacer" />
                   <span className={`verdict ${decision.verdict}`}>{decision.verdict}</span>
                 </div>
                 <pre>{data.call.tool}({JSON.stringify(data.call.args, null, 2)})</pre>
-                <div className="riskmeter"><span style={{ width: riskWidth(decision.risk) }} /></div>
-                <p className="muted small">risk {(decision.risk * 100).toFixed(0)}%</p>
+                <div
+                  className="riskmeter"
+                  role="img"
+                  aria-label={`Risk meter: ${riskPercent(decision.risk)}%`}
+                >
+                  <span style={{ width: `${riskPercent(decision.risk)}%` }} aria-hidden="true" />
+                </div>
+                <p className="muted small">risk {riskPercent(decision.risk)}%</p>
                 <ul className="reasons">
                   {decision.reasons.map((reason) => <li key={reason}>{reason}</li>)}
                 </ul>
@@ -155,7 +204,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
           const data = payload as ResultPayload;
           return (
             <article key={step.id} className="step">
-              <span className="kind">tool result</span>
+              <h2 className="kind">tool result</h2>
               <pre>{data.result}</pre>
               {data.chunk ? (
                 <details>

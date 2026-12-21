@@ -17,7 +17,9 @@
     "start": "next start",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "eval": "tsx scripts/eval.ts"
+    "eval": "tsx scripts/eval.ts",
+    "eval:holdout": "tsx scripts/eval-holdout.ts",
+    "eval:stress": "tsx scripts/eval-stress.ts"
   },
   "dependencies": {
     "next": "^16.5.3",

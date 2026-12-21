@@ -46,10 +46,12 @@ describe("db", () => {
 
   it("claims a pending approval exactly once", () => {
     const runId = createRun("scenario", "task");
+    addStep(runId, "decision", { call: {}, decision: { verdict: "approval" } });
+    const stepId = listSteps(runId).at(-1)!.id;
     setRunStatus(runId, "awaiting_approval");
 
-    expect(claimApproval(runId, "approving")).toBe(true);
-    expect(claimApproval(runId, "approving")).toBe(false);
+    expect(claimApproval(runId, "approving", stepId)).toBe(true);
+    expect(claimApproval(runId, "approving", stepId)).toBe(false);
     expect(getRun(runId)?.status).toBe("approving");
   });
 

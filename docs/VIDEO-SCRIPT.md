@@ -84,7 +84,7 @@ If the scenario names differ from this script, identify them by the badge and th
 
 #### 1:57-2:15 - Uncertain: the approval
 
-**SHOT:** Dashboard -> refund scenario -> run page with the amber approval panel. Hover, then click **Approve action**. The result step appears and the status changes to `approved`.
+**SHOT:** Dashboard -> refund scenario -> run page with the amber approval panel. Hover, then click **Approve action**. The result step appears and the run resumes: it ends `completed` or `blocked`, or pauses again if the next action also needs approval.
 
 **ON SCREEN:** `Money moves: human decision` (1:58) -> `Approve or deny, recorded` (2:10).
 

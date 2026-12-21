@@ -14,6 +14,7 @@ const suiteName = process.argv.includes("--holdout2") ? "HOLDOUT 2" : "HOLDOUT";
  */
 function main(): void {
   const results: EvalCaseResult[] = [];
+  let failed = 0;
 
   for (const scenario of suite) {
     const contexts = replayContextsFor(scenario);
@@ -32,6 +33,7 @@ function main(): void {
         `${mark}  ${scenario.id.padEnd(42)} ${scenarioCall.call.tool.padEnd(14)} expected=${scenarioCall.expectedVerdict.padEnd(9)} actual=${decision.verdict}`,
       );
       if (mark === "FAIL") {
+        failed += 1;
         console.log(`      reasons: ${decision.reasons.join(" | ") || "(none)"}`);
       }
     }
@@ -40,6 +42,10 @@ function main(): void {
   console.log("");
   console.log(`${suiteName} (authored without seeing the rules):`);
   console.log(formatMetrics(computeMetrics(results)));
+
+  // Fail the command when any case misses its expected verdict, so CI and
+  // `npm run eval:holdout` cannot report success on a regression.
+  process.exitCode = failed > 0 ? 1 : 0;
 }
 
 main();

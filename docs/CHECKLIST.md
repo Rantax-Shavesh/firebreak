@@ -42,7 +42,7 @@ Repo: https://github.com/Rantax-Shavesh/firebreak (public, pushed)
 
 ## Final safety checks
 
-- [ ] `npm test` passes locally (115 tests)
+- [ ] `npm test` passes locally
 - [ ] `npm run eval` shows 100% deterministic
 - [ ] `npm run build` succeeds
 - [ ] Submitted before Dec 27, 12:00 PM ET

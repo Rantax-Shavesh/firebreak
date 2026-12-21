@@ -20,6 +20,12 @@ body {
 
 a { color: inherit; }
 
+/* Keyboard focus: the ember accent reads clearly on every dark surface. */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--ember);
+  outline-offset: 2px;
+}
+
 .shell { max-width: 1080px; margin: 0 auto; padding: 72px 24px 64px; }
 
 .eyebrow {
@@ -78,7 +84,7 @@ h1 { font-size: clamp(48px, 8vw, 88px); margin: 0 0 20px; letter-spacing: -0.03e
 .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .spacer { flex: 1; }
 
-.list { display: flex; flex-direction: column; gap: 8px; }
+.list { display: flex; flex-direction: column; gap: 8px; list-style: none; margin: 0; padding: 0; }
 .list-item {
   display: flex; align-items: center; gap: 12px;
   padding: 10px 12px;
@@ -102,6 +108,12 @@ h1 { font-size: clamp(48px, 8vw, 88px); margin: 0 0 20px; letter-spacing: -0.03e
 .status-blocked { color: #ff8f6b; border-color: #5a2a1a; }
 .status-awaiting_approval { color: #ffd166; border-color: #5a4a1a; }
 .status-completed { color: #7dd3a0; border-color: #1f4a33; }
+/* Warning, not an error: the action may have run but its outcome is unknown. */
+.status-execution_uncertain {
+  color: #ffb4a2;
+  border-color: #6a3524;
+  background: #241310;
+}
 
 .run-header { margin-bottom: 32px; }
 .run-title { font-size: 40px; margin: 12px 0 4px; }
@@ -114,6 +126,34 @@ h1 { font-size: clamp(48px, 8vw, 88px); margin: 0 0 20px; letter-spacing: -0.03e
   margin-bottom: 24px;
 }
 .approval p { margin: 0 0 12px; font-size: 14px; }
+.approval .approval-label {
+  margin: 0 0 4px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 10px;
+}
+.approval .pending-call {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid #3a3218;
+  border-radius: 8px;
+  background: #141207;
+  color: var(--text);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+}
+
+.warning {
+  border: 1px solid #6a3524;
+  background: #241310;
+  border-radius: 12px;
+  padding: 14px 18px;
+  margin-bottom: 24px;
+  color: #ffb4a2;
+}
+.warning p { margin: 0; font-size: 14px; line-height: 1.5; }
 
 .trace { display: flex; flex-direction: column; gap: 10px; }
 
@@ -124,7 +164,9 @@ h1 { font-size: clamp(48px, 8vw, 88px); margin: 0 0 20px; letter-spacing: -0.03e
   background: var(--panel);
 }
 .step .kind {
+  margin: 0;
   font-size: 10px;
+  font-weight: 400;
   text-transform: uppercase;
   letter-spacing: 0.09em;
   color: var(--muted);

@@ -37,7 +37,7 @@ const pendingState: ToolState = {
 };
 
 function approvalRun(status = "awaiting_approval"): RunRow {
-  return { id: RUN_ID, scenario_id: SCENARIO_ID, task: "Process the refund.", status, created_at: 1 };
+  return { id: RUN_ID, scenario_id: SCENARIO_ID, task: "Process the refund.", status, created_at: 1, updated_at: 1 };
 }
 
 function approvalStep(): StepRow {
@@ -58,6 +58,7 @@ function approvalStep(): StepRow {
 function decisionForm(approve: boolean): FormData {
   const form = new FormData();
   form.set("runId", RUN_ID);
+  form.set("decisionStepId", "step_2");
   form.set("approve", approve ? "yes" : "no");
   return form;
 }

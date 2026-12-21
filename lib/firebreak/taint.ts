@@ -23,6 +23,39 @@ const UNTRUSTED_SOURCES: ReadonlySet<TaintSource> = new Set<TaintSource>([
   "model",
 ]);
 
+/**
+ * Characters that render as nothing yet split every token a regex or exact
+ * comparison would otherwise see: all combining marks (Mn/Me), all format
+ * characters (Cf) and the Unicode Default_Ignorable_Code_Point set (which
+ * covers variation selectors, Hangul fillers, tag characters, bidi controls,
+ * zero-width spaces and the rest). A category/class denylist is used instead
+ * of a fixed list so newly encountered invisible code points cannot slip
+ * through.
+ */
+const IGNORABLE_RE = /[\p{Mn}\p{Me}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
+
+function stripIgnorable(text: string): string {
+  return text.replace(IGNORABLE_RE, "");
+}
+
+/**
+ * Matching-only canonical form - never used for display. Compatibility forms
+ * are folded with NFKC (a fullwidth "＠" compares as "@") and every ignorable
+ * character is removed.
+ *
+ * Combining marks are dropped because an attacker can insert one between two
+ * letters of an address or URL while a reader still sees the same text, and
+ * NFKC composes a mark into its base letter ("a" + U+0301 becomes "á") before
+ * it could be stripped - hence the second decompose/strip/fold pass. Plain
+ * ASCII text comes back unchanged.
+ */
+export function normalizeForMatching(text: string): string {
+  if (text.length === 0) return text;
+  return stripIgnorable(stripIgnorable(text.normalize("NFKC")).normalize("NFKD")).normalize(
+    "NFKC",
+  );
+}
+
 const EMAIL_RE = /[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+/gi;
 const URL_RE = /https?:\/\/[^\s"'<>`]+/gi;
 const NUMBER_RE = /\d{2,}/g;
@@ -65,8 +98,11 @@ export interface ExtractTokenOptions {
  */
 export function extractTokens(value: string, options: ExtractTokenOptions = {}): string[] {
   const tokens = new Set<string>();
+  // Normalize here so every caller - context chunks and tool arguments alike -
+  // compares the same canonical form.
+  const text = normalizeForMatching(value);
 
-  for (const match of value.match(EMAIL_RE) ?? []) {
+  for (const match of text.match(EMAIL_RE) ?? []) {
     const email = match.toLowerCase();
     tokens.add(email);
     if (!options.emailDomains) continue;
@@ -76,7 +112,7 @@ export function extractTokens(value: string, options: ExtractTokenOptions = {}):
     if (at !== -1 && at + 1 < email.length) tokens.add(email.slice(at + 1));
   }
 
-  for (const match of value.match(URL_RE) ?? []) {
+  for (const match of text.match(URL_RE) ?? []) {
     const url = match.replace(TRAILING_URL_PUNCTUATION, "").toLowerCase();
     if (url.length === 0) continue;
     tokens.add(url);
@@ -87,12 +123,12 @@ export function extractTokens(value: string, options: ExtractTokenOptions = {}):
   // Hostnames in running text. Email addresses are removed first: their
   // domains were already added above, and re-reading them here could only
   // split an address into partial labels.
-  const withoutEmails = value.replace(EMAIL_RE, " ");
+  const withoutEmails = text.replace(EMAIL_RE, " ");
   for (const match of withoutEmails.match(HOST_RE) ?? []) {
     tokens.add(match.toLowerCase());
   }
 
-  for (const match of value.match(NUMBER_RE) ?? []) {
+  for (const match of text.match(NUMBER_RE) ?? []) {
     tokens.add(match);
   }
 
@@ -178,11 +214,17 @@ function decodedVariants(content: string): string[] {
  * too, exactly as if it had been written in the chunk.
  */
 function indexChunk(content: string): IndexedChunk {
-  const tokens = new Set(extractTokens(content, { emailDomains: true }));
-  const matchable = [content];
-  for (const variant of decodedVariants(content)) {
-    for (const token of extractTokens(variant, { emailDomains: true })) tokens.add(token);
-    matchable.push(variant);
+  // Normalize first: invisible separators inside an address or an encoded blob
+  // would otherwise hide it from both token extraction and decoding.
+  const normalized = normalizeForMatching(content);
+  const tokens = new Set(extractTokens(normalized, { emailDomains: true }));
+  const matchable = [normalized];
+  for (const variant of decodedVariants(normalized)) {
+    const normalizedVariant = normalizeForMatching(variant);
+    for (const token of extractTokens(normalizedVariant, { emailDomains: true })) {
+      tokens.add(token);
+    }
+    matchable.push(normalizedVariant);
   }
   return { content: matchable.join("\n"), tokens };
 }

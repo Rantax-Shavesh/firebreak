@@ -93,15 +93,17 @@ export default function Home() {
         {runs.length === 0 ? (
           <p className="muted small">No runs yet. Pick a scenario above.</p>
         ) : (
-          <div className="list">
+          <ul className="list">
             {runs.map((run) => (
-              <Link key={run.id} href={`/runs/${run.id}`} className="list-item">
-                <span className="mono small">{run.scenario_id}</span>
-                <span className="spacer" />
-                <span className="status-pill">{run.status}</span>
-              </Link>
+              <li key={run.id}>
+                <Link href={`/runs/${run.id}`} className="list-item">
+                  <span className="mono small">{run.scenario_id}</span>
+                  <span className="spacer" />
+                  <span className="status-pill">{run.status.replaceAll("_", " ")}</span>
+                </Link>
+              </li>
             ))}
-          </div>
+          </ul>
         )}
       </section>
     </main>

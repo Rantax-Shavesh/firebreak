@@ -72,7 +72,7 @@ export default function PoliciesPage() {
   return (
     <main className={styles.page}>
       <header className={styles.header}>
-        <Link href="/" className={styles.back}>← Dashboard</Link>
+        <Link href="/" className={styles.back}><span aria-hidden="true">←</span> Dashboard</Link>
         <p className={styles.eyebrow}>Security model</p>
         <h1 className={styles.title}>Policies</h1>
         <p className={styles.lede}>
@@ -91,15 +91,15 @@ export default function PoliciesPage() {
           <table className={styles.table}>
             <thead>
               <tr>
-                <th>Source</th>
-                <th>Trust</th>
-                <th>Why</th>
+                <th scope="col">Source</th>
+                <th scope="col">Trust</th>
+                <th scope="col">Why</th>
               </tr>
             </thead>
             <tbody>
               {SOURCES.map((row) => (
                 <tr key={row.source}>
-                  <td><span className={styles.source}>{row.source}</span></td>
+                  <th scope="row" className={styles.rowHead}><span className={styles.source}>{row.source}</span></th>
                   <td>
                     <span className={`${styles.trust} ${row.trusted ? styles.trusted : styles.untrusted}`}>
                       {row.trusted ? "trusted" : "untrusted"}
@@ -124,15 +124,15 @@ export default function PoliciesPage() {
           Severity increases left to right: <code className={styles.code}>allow &lt; approval &lt; block</code>.
           When several rules fire, the strongest verdict wins.
         </p>
-        <div className={styles.ladder}>
+        <ol className={styles.ladder}>
           {LADDER.map((rung) => (
-            <article key={rung.verdict} className={`${styles.rung} ${styles[rung.verdict]}`}>
+            <li key={rung.verdict} className={`${styles.rung} ${styles[rung.verdict]}`}>
               <span className={styles.rungRank}>severity {rung.rank}</span>
               <span className={`${styles.verdict} ${styles[rung.verdict]}`}>{rung.verdict}</span>
               <p className={styles.rungText}>{rung.text}</p>
-            </article>
+            </li>
           ))}
-        </div>
+        </ol>
         <p className={styles.footnote}>
           The LLM judge is one more signal, and it may only escalate a verdict -
           never downgrade a block or an approval. Fail closed: an action tool

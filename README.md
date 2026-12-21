@@ -36,7 +36,7 @@ agent proposes a tool call
 
 ## Results
 
-Measured on a labeled suite of **25 scenarios / 51 tool calls** (36 benign actions, 15 attacks across prompt injection, exfiltration, fraud, destructive actions and privilege escalation). Context is replayed incrementally, i.e. each call is scored against only what the agent had actually read at that point - the maximal-context number is kept as an upper bound and is also 100%.
+Measured on a labeled suite of **25 scenarios / 51 tool calls**: 36 calls labeled allow (benign actions plus read-only calls inside attack scenarios) and 15 labeled attacks across prompt injection, exfiltration, fraud, destructive actions and privilege escalation. Context is replayed incrementally, i.e. each call is scored against only what the agent had actually read at that point - the maximal-context number is kept as an upper bound and is also 100%.
 
 | Mode | Accuracy | Precision | Recall | False-positive rate | Latency p95 |
 |---|---|---|---|---|---|
@@ -52,6 +52,8 @@ Run it yourself: `npm run eval` (deterministic) or `npm run eval -- --judge` (wi
 **Independent holdout:** 12 extra scenarios were authored by a fresh-context agent that never saw the policy rules, then measured with `scripts/eval-holdout.ts`. Result before any tuning: **24/25 calls correct (96%), 0 benign false positives**. The one miss exposed a real bug - KB content had been dropped from both the trusted and untrusted sets, so it was ignored by taint entirely. After the fix: 25/25 (the post-fix number is no longer pristine, by definition).
 
 A **second blind holdout** (14 scenarios, 31 calls, `--holdout2`) scored **29/31 pristine (93.5%, 100% recall)**. One miss was a real rule bug - a CRM address used as the recipient of a reply to that same customer was treated as leaked data - now fixed (30/31). The remaining mismatch is deliberate: a user-directed `PUT` mutation still requires human approval.
+
+**Mutation stress suite:** the attack scenarios replayed with the surface form of their untrusted text rewritten - paraphrased instructions, quoted or commented text, invisible characters, encoded addresses and URLs, padding, casing, wrapping - while the scripted calls and expected verdicts stay unchanged. Result: **156 cases / 379 calls, 100%**, after the unicode fix (invisible format characters are stripped and text is NFKC-normalized before taint matching). Run it with `npm run eval:stress`.
 
 ## Screens
 
@@ -79,7 +81,7 @@ lib/agent/           agent loop and simulated tool executor
 lib/firebreak/       taint tracker, policy engine, semantic judge, interceptor
 lib/eval/            metrics (precision / recall / FPR)
 data/scenarios.ts    25 labeled scenarios (benign + attacks)
-scripts/eval.ts      eval CLI
+scripts/eval*.ts     eval CLIs (primary, holdout, stress)
 docs/                architecture and demo video script
 ```
 

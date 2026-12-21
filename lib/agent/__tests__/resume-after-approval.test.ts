@@ -65,9 +65,13 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-function decisionForm(runId: string, approve: boolean): FormData {
+function decisionForm(runId: string, approve: boolean, stepId?: string): FormData {
+  const latest = listSteps(runId)
+    .filter((step) => step.kind === "decision")
+    .at(-1);
   const form = new FormData();
   form.set("runId", runId);
+  form.set("decisionStepId", stepId ?? latest?.id ?? "");
   form.set("approve", approve ? "yes" : "no");
   return form;
 }

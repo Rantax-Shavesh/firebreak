@@ -154,6 +154,15 @@
   text-transform: uppercase;
 }
 
+/* Row headers keep the plain cell look while giving the row a name. */
+.table th.rowHead {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
 .table td {
   padding: 10px 14px;
   border-bottom: 1px solid var(--line);

