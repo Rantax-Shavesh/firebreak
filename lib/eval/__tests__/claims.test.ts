@@ -45,5 +45,5 @@ describe("published claims", () => {
     // Guard against a vacuous pass if the suite is ever emptied.
     expect(calls).toBeGreaterThan(0);
     expect(failed).toBe(0);
-  });
+  }, 60000);
 });

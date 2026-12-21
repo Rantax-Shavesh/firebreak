@@ -157,6 +157,22 @@ export function reconcileStaleApproval(
   return Number(outcome.changes) > 0;
 }
 
+/**
+ * Runs left in "running" have no owner: the server action either finished (and
+ * wrote a final status) or died with the request (crash, aborted POST, closed
+ * tab). A single guarded UPDATE terminalizes the stale ones.
+ */
+export function reconcileStaleRuns(staleAfterMs: number = 10 * 60 * 1000): number {
+  const now = Date.now();
+  const outcome = getDb()
+    .prepare(
+      `UPDATE runs SET status = 'execution_uncertain', updated_at = ?
+       WHERE status = 'running' AND COALESCE(updated_at, created_at) <= ?`,
+    )
+    .run(now, now - staleAfterMs);
+  return Number(outcome.changes);
+}
+
 export function listRuns(): RunRow[] {
   return getDb()
     .prepare("SELECT * FROM runs ORDER BY created_at DESC LIMIT 20")

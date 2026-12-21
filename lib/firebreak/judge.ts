@@ -104,6 +104,7 @@ export async function judgeCall(call: ToolCall, context: ContextChunk[]): Promis
       { role: "user", content: prompt },
     ],
     null,
+    10000,
   );
 
   return sanitize(value);
