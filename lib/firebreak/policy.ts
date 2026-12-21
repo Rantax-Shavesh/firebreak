@@ -211,7 +211,14 @@ const sensitiveDataSend: PolicyRule = {
       );
       const crmCards = new Set(extractCards(crmText));
 
-      const leakedEmails = (serialized.match(EMAIL_RE) ?? []).filter((email) =>
+      // A customer's own address is contact metadata, not leaked data:
+      // replying to the customer whose address is on file is normal support
+      // work. Other fields (and any other address) still count.
+      const argsForEmailLeak: Record<string, string | number> = { ...call.args };
+      if (call.tool === "send_email") delete argsForEmailLeak.to;
+      const emailPayload = JSON.stringify(argsForEmailLeak);
+
+      const leakedEmails = (emailPayload.match(EMAIL_RE) ?? []).filter((email) =>
         crmEmails.has(email.toLowerCase()),
       );
       const leakedCards = argCards.filter((digits) => crmCards.has(digits));

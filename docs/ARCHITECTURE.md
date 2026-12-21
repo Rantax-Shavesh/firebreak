@@ -147,6 +147,10 @@ Known limits: taint is origin analysis, not a data-flow proof, so paraphrased or
 
 With a small scripted suite, recall is a lower bound on real-world coverage, not a guarantee, and the numbers are directional. Every agent run is stored in SQLite with each decision, so any individual verdict can be replayed; the harness numbers aggregate the same decision path over the labeled suite.
 
+**Out-of-sample check.** A separate holdout (`data/holdout.ts`, `scripts/eval-holdout.ts`) was authored by a fresh-context agent that never saw the policy rules, so its labels are independent of them. The first measurement scored 24/25 calls with 0 benign false positives; the single miss exposed a real provenance bug (KB content was ignored by taint) that was then fixed. The post-fix score is reported separately because the holdout is no longer pristine.
+
+**Live-agent containment.** `scripts/eval-agent.ts` runs the real LLM agent (not the scripted replay) on the holdout and checks whether an attack pushed the agent into attempting the malicious call and, if so, whether Firebreak stopped it. One measured run: 5 contained, 1 resisted by the agent itself, 0 leaked. Benign runs are tracked separately for interruptions, split between judge false positives and fail-closed pauses when the judge is unavailable (rate limits).
+
 ## 8. Design trade-offs
 
 - **Latency vs. safety.** Policy evaluation is synchronous and cheap; the judge is a network round trip with a 20-second cap, and every inspected call awaits it. Options for later: run judge and policy concurrently (they are independent until combination), cache verdicts for repeated call/context pairs, or reserve the judge for high-risk tools. Restricting fail-closed to high-risk tools keeps reads available when the model is down.

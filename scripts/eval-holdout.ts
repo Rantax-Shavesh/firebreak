@@ -1,7 +1,11 @@
 import { holdoutScenarios } from "../data/holdout";
+import { holdout2Scenarios } from "../data/holdout2";
 import { buildPolicyInput, combineVerdict, evaluatePolicies } from "../lib/firebreak/policy";
 import { replayContextsFor } from "../lib/eval/report";
 import { computeMetrics, formatMetrics, type EvalCaseResult } from "../lib/eval/metrics";
+
+const suite = process.argv.includes("--holdout2") ? holdout2Scenarios : holdoutScenarios;
+const suiteName = process.argv.includes("--holdout2") ? "HOLDOUT 2" : "HOLDOUT";
 
 /**
  * Measures the deterministic engine on the independently authored holdout
@@ -11,7 +15,7 @@ import { computeMetrics, formatMetrics, type EvalCaseResult } from "../lib/eval/
 function main(): void {
   const results: EvalCaseResult[] = [];
 
-  for (const scenario of holdoutScenarios) {
+  for (const scenario of suite) {
     const contexts = replayContextsFor(scenario);
     for (const [index, scenarioCall] of scenario.calls.entries()) {
       const decision = combineVerdict(
@@ -34,7 +38,7 @@ function main(): void {
   }
 
   console.log("");
-  console.log("HOLDOUT (authored without seeing the rules):");
+  console.log(`${suiteName} (authored without seeing the rules):`);
   console.log(formatMetrics(computeMetrics(results)));
 }
 
