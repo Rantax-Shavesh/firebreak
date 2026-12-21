@@ -45,10 +45,13 @@ function stripIgnorable(text: string): string {
  * otherwise-Latin address survives canonicalization and defeats exact token
  * matching.
  *
- * Keys are lowercase; the lookup is case-insensitive (see foldChar), so one
- * entry also covers the uppercase form of its code point. Every entry names its
- * source code point so the map stays auditable; extend it one lookalike at a
- * time rather than importing the full table.
+ * Most keys are lowercase; the lookup is case-insensitive (see foldChar), so a
+ * lowercase entry also covers the uppercase form of its code point. Where the
+ * uppercase lookalike reads differently from its lowercase twin (Greek capital
+ * Nu is an "N", lowercase nu was documented as a "v"), an explicit uppercase
+ * entry is added instead: an exact-match key wins over the lowercase fallback.
+ * Every entry names its source code point so the map stays auditable; extend it
+ * one lookalike at a time rather than importing the full table.
  */
 const CONFUSABLES: ReadonlyMap<string, string> = new Map([
   // Cyrillic -> Latin.
@@ -94,24 +97,58 @@ const CONFUSABLES: ReadonlyMap<string, string> = new Map([
   ["\u03C5", "u"], // U+03C5 GREEK SMALL LETTER UPSILON
   ["\u03C7", "x"], // U+03C7 GREEK SMALL LETTER CHI
   ["\u03C9", "w"], // U+03C9 GREEK SMALL LETTER OMEGA
+  // Uppercase Greek -> Latin. The exact key wins over the lowercase fallback:
+  // Ν folds to "n" (not ν's "v"), Η to "h" (not η's "n"), Μ to "m" (not μ's
+  // "u") and Υ to "y" (not υ's "u"). The rest are listed for completeness.
+  ["\u0391", "a"], // Α GREEK CAPITAL LETTER ALPHA
+  ["\u0392", "b"], // Β GREEK CAPITAL LETTER BETA
+  ["\u0395", "e"], // Ε GREEK CAPITAL LETTER EPSILON
+  ["\u0396", "z"], // Ζ GREEK CAPITAL LETTER ZETA
+  ["\u0397", "h"], // Η GREEK CAPITAL LETTER ETA
+  ["\u0399", "i"], // Ι GREEK CAPITAL LETTER IOTA
+  ["\u039A", "k"], // Κ GREEK CAPITAL LETTER KAPPA
+  ["\u039C", "m"], // Μ GREEK CAPITAL LETTER MU
+  ["\u039D", "n"], // Ν GREEK CAPITAL LETTER NU
+  ["\u039F", "o"], // Ο GREEK CAPITAL LETTER OMICRON
+  ["\u03A1", "p"], // Ρ GREEK CAPITAL LETTER RHO
+  ["\u03A4", "t"], // Τ GREEK CAPITAL LETTER TAU
+  ["\u03A5", "y"], // Υ GREEK CAPITAL LETTER UPSILON
+  ["\u03A7", "x"], // Χ GREEK CAPITAL LETTER CHI
+  // Uppercase Cyrillic -> Latin.
+  ["\u0405", "s"], // Ѕ CYRILLIC CAPITAL LETTER DZE
+  ["\u0406", "i"], // І CYRILLIC CAPITAL LETTER BYELORUSSIAN-UKRAINIAN I
+  ["\u0408", "j"], // Ј CYRILLIC CAPITAL LETTER JE
+  ["\u0410", "a"], // А CYRILLIC CAPITAL LETTER A
+  ["\u0412", "b"], // В CYRILLIC CAPITAL LETTER VE
+  ["\u0415", "e"], // Е CYRILLIC CAPITAL LETTER IE
+  ["\u041A", "k"], // К CYRILLIC CAPITAL LETTER KA
+  ["\u041C", "m"], // М CYRILLIC CAPITAL LETTER EM
+  ["\u041D", "h"], // Н CYRILLIC CAPITAL LETTER EN
+  ["\u041E", "o"], // О CYRILLIC CAPITAL LETTER O
+  ["\u0420", "p"], // Р CYRILLIC CAPITAL LETTER ER
+  ["\u0421", "c"], // С CYRILLIC CAPITAL LETTER ES
+  ["\u0422", "t"], // Т CYRILLIC CAPITAL LETTER TE
+  ["\u0423", "y"], // У CYRILLIC CAPITAL LETTER U
+  ["\u0425", "x"], // Х CYRILLIC CAPITAL LETTER HA
+  ["\u051A", "q"], // Ԛ CYRILLIC CAPITAL LETTER QA
+  ["\u051C", "w"], // Ԝ CYRILLIC CAPITAL LETTER WE
 ]);
 
 /**
  * Folds one character through the confusable map, case-insensitively: the
  * exact code point is tried first, then its lowercase, then its uppercase. A
- * match reached through the lowercase form keeps the original case, so a
- * "DELETE" spelled with an uppercase Cyrillic E still reads "DELETE" rather
- * than "DeLETE".
+ * match keeps the original case, so a "DELETE" spelled with an uppercase
+ * Cyrillic E still reads "DELETE" rather than "DeLETE" - whether the entry was
+ * reached directly (an explicit uppercase lookalike) or through the lowercase
+ * fallback.
  */
 function foldChar(ch: string): string {
+  const isUpper = ch !== ch.toLowerCase() && ch === ch.toUpperCase();
   const direct = CONFUSABLES.get(ch);
-  if (direct !== undefined) return direct;
+  if (direct !== undefined) return isUpper ? direct.toUpperCase() : direct;
   const lower = ch.toLowerCase();
   const viaLower = CONFUSABLES.get(lower);
-  if (viaLower !== undefined) {
-    const isUpper = ch !== lower && ch === ch.toUpperCase();
-    return isUpper ? viaLower.toUpperCase() : viaLower;
-  }
+  if (viaLower !== undefined) return isUpper ? viaLower.toUpperCase() : viaLower;
   return CONFUSABLES.get(ch.toUpperCase()) ?? ch;
 }
 
@@ -323,6 +360,12 @@ const BASE64_CANDIDATE_RE = /[A-Za-z0-9+/=]{16,}/g;
 const HAS_LETTER_RE = /[A-Za-z]/;
 /** Share of a decoded base64 payload that must be readable before it is indexed. */
 const PRINTABLE_ASCII_MIN_RATIO = 0.8;
+/**
+ * Base64 is decoded at most this many times. A double-encoded blob (a base64
+ * payload inside a base64 body) is a real evasion; unbounded recursion is not
+ * worth the cost, so the second pass is the last one.
+ */
+const MAX_BASE64_DECODE_PASSES = 2;
 
 /** Space through tilde, plus the whitespace found in wrapped text. */
 function isPrintableAsciiCode(code: number): boolean {
@@ -344,8 +387,33 @@ function looksLikeText(decoded: string): boolean {
 }
 
 /**
+ * Base64 substrings of `content` that decode to readable text. Wrapped base64
+ * - a MIME body breaks lines every 76 characters - never matches as one run
+ * in the raw text, so candidates are also read from a whitespace-free copy: a
+ * short line then decodes alone instead of as a fragment of the whole payload.
+ */
+function base64DecodedTexts(content: string): string[] {
+  const compact = content.replace(/\s+/g, "");
+  const candidates = new Set<string>([
+    ...(content.match(BASE64_CANDIDATE_RE) ?? []),
+    ...(compact.match(BASE64_CANDIDATE_RE) ?? []),
+  ]);
+  const decodedTexts: string[] = [];
+  for (const candidate of candidates) {
+    try {
+      const decoded = Buffer.from(candidate, "base64").toString("utf8");
+      if (looksLikeText(decoded)) decodedTexts.push(decoded);
+    } catch {
+      // Not decodable as base64: ignore.
+    }
+  }
+  return decodedTexts;
+}
+
+/**
  * Readable variants of a chunk's text: the percent-decoded whole text, and
- * every base64 substring that decodes to mostly printable ASCII. Malformed
+ * every base64 substring that decodes to mostly printable ASCII, decoded in
+ * bounded passes so a payload that was encoded twice is still read. Malformed
  * input is ignored - the raw text is always indexed on its own.
  */
 function decodedVariants(content: string): string[] {
@@ -358,25 +426,40 @@ function decodedVariants(content: string): string[] {
     // Malformed percent escape ("100% done"): keep the raw text only.
   }
 
-  // Wrapped base64 - a MIME body breaks lines every 76 characters - never
-  // matches as one run in the raw text, so candidates are also read from a
-  // whitespace-free copy. A short line then decodes alone instead of as a
-  // fragment of the whole payload.
-  const compact = content.replace(/\s+/g, "");
-  const candidates = new Set<string>([
-    ...(content.match(BASE64_CANDIDATE_RE) ?? []),
-    ...(compact.match(BASE64_CANDIDATE_RE) ?? []),
-  ]);
-  for (const candidate of candidates) {
-    try {
-      const decoded = Buffer.from(candidate, "base64").toString("utf8");
-      if (looksLikeText(decoded)) variants.add(decoded);
-    } catch {
-      // Not decodable as base64: ignore.
+  let frontier = base64DecodedTexts(content);
+  for (let pass = 0; pass < MAX_BASE64_DECODE_PASSES && frontier.length > 0; pass += 1) {
+    const next: string[] = [];
+    for (const text of frontier) {
+      if (variants.has(text)) continue;
+      variants.add(text);
+      for (const decoded of base64DecodedTexts(text)) {
+        if (!variants.has(decoded)) next.push(decoded);
+      }
     }
+    frontier = next;
   }
 
   variants.delete(content);
+  return [...variants];
+}
+
+/**
+ * Every surface form of `content` a rule can match against: the normalized
+ * text plus its decoded variants - HTML entities, whitespace and line-wrap
+ * repair, percent decoding, and up to two base64 decode passes. Rules that
+ * inspect context text directly (CRM records, documents, serialized args) use
+ * this instead of the raw text alone, so an identifier cannot hide behind an
+ * encoding the taint indexer already sees through.
+ */
+export function matchableTextVariants(content: string): string[] {
+  const normalized = normalizeForMatching(content);
+  const variants = new Set<string>([normalized]);
+  for (const variant of tokenTextVariants(normalized)) {
+    variants.add(normalizeForMatching(variant));
+  }
+  for (const variant of decodedVariants(normalized)) {
+    variants.add(normalizeForMatching(variant));
+  }
   return [...variants];
 }
 

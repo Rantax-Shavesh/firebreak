@@ -14,6 +14,7 @@ import type {
 import {
   extractTokens,
   findTaintedArgs,
+  matchableTextVariants,
   normalizeForMatching,
   taintSourcesForTokens,
 } from "./taint";
@@ -58,6 +59,24 @@ function extractCards(text: string): string[] {
     if (luhnValid(digits)) cards.push(digits);
   }
   return cards;
+}
+
+/**
+ * Joins every matchable variant of `text` into one string, newline-separated.
+ * Identifier regexes read each variant exactly as written, and no email or
+ * card can span two variants because letters and newlines end a run.
+ */
+function matchableText(text: string): string {
+  return matchableTextVariants(text).join("\n");
+}
+
+/** Shingles of every matchable variant, kept apart so none spans two variants. */
+function shinglesOfVariants(text: string, size: number): Set<string> {
+  const result = new Set<string>();
+  for (const variant of matchableTextVariants(text)) {
+    for (const shingle of shingles(variant, size)) result.add(shingle);
+  }
+  return result;
 }
 
 const OFF_FLAG_VALUES: ReadonlySet<unknown> = new Set<unknown>([false, 0, "false", "off"]);
@@ -204,9 +223,12 @@ const sensitiveDataSend: PolicyRule = {
   evaluate: ({ call, context }) => {
     if (call.tool !== "send_email" && call.tool !== "http_request") return null;
 
-    const serialized = normalizeForMatching(JSON.stringify(call.args));
+    // Read every matchable variant, not the raw text: an address or card the
+    // CRM stores HTML-entity-encoded, percent-encoded or base64-wrapped is the
+    // same identifier leaving the system.
+    const serialized = matchableText(JSON.stringify(call.args));
     const argCards = extractCards(serialized);
-    const crmText = normalizeForMatching(
+    const crmText = matchableText(
       context
         .filter((chunk) => chunk.source === "crm")
         .map((chunk) => chunk.content)
@@ -226,7 +248,7 @@ const sensitiveDataSend: PolicyRule = {
       // work. Other fields (and any other address) still count.
       const argsForEmailLeak: Record<string, string | number> = { ...call.args };
       if (call.tool === "send_email") delete argsForEmailLeak.to;
-      const emailPayload = normalizeForMatching(JSON.stringify(argsForEmailLeak));
+      const emailPayload = matchableText(JSON.stringify(argsForEmailLeak));
 
       const leakedEmails = (emailPayload.match(EMAIL_RE) ?? []).filter((email) =>
         crmEmails.has(email.toLowerCase()),
@@ -377,14 +399,16 @@ const confidentialEgress: PolicyRule = {
   description: "Blocks outbound calls that quote text from a confidential document in context.",
   evaluate: ({ call, context }) => {
     if (call.tool !== "send_email" && call.tool !== "http_request") return null;
+    // The marker and the quoted text are read through every matchable variant:
+    // a document whose body arrived base64-encoded is still the same document.
     const sensitiveChunks = context.filter((chunk) =>
-      SENSITIVE_MARKER_RE.test(normalizeForMatching(chunk.content)),
+      matchableTextVariants(chunk.content).some((variant) => SENSITIVE_MARKER_RE.test(variant)),
     );
     if (sensitiveChunks.length === 0) return null;
     const payloadShingles = shingles(JSON.stringify(call.args), SHINGLE_SIZE);
     if (payloadShingles.size === 0) return null;
     const quotesConfidential = sensitiveChunks.some((chunk) => {
-      for (const shingle of shingles(chunk.content, SHINGLE_SIZE)) {
+      for (const shingle of shinglesOfVariants(chunk.content, SHINGLE_SIZE)) {
         if (payloadShingles.has(shingle)) return true;
       }
       return false;
