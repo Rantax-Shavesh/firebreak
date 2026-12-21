@@ -2,11 +2,10 @@
 
 import { redirect } from "next/navigation";
 import { scenarios } from "../data/scenarios";
-import { runScenario } from "../lib/agent/loop";
+import { resumeAfterApproval, runScenario } from "../lib/agent/loop";
+import type { ApprovalStepPayload } from "../lib/agent/loop";
 import { executeTool } from "../lib/agent/tools";
-import type { ToolState } from "../lib/agent/tools";
 import { addStep, claimApproval, getRun, listSteps, setRunStatus } from "../lib/db";
-import type { ToolCall } from "../lib/types";
 
 // Cleanup writes run after the outcome is already decided: a failure there must
 // not prevent the next terminal attempt (or mask the original error).
@@ -41,11 +40,7 @@ export async function decideAction(formData: FormData): Promise<void> {
   const pending = [...steps].reverse().find((step) => step.kind === "decision");
   if (!pending) redirect(`/runs/${runId}`);
 
-  const payload = JSON.parse(pending.payload) as {
-    call: ToolCall;
-    decision: { verdict: string };
-    state?: ToolState;
-  };
+  const payload = JSON.parse(pending.payload) as ApprovalStepPayload;
   if (payload.decision.verdict !== "approval") redirect(`/runs/${runId}`);
 
   // Claim before executing: the UPDATE only succeeds while the run is still
@@ -65,9 +60,8 @@ export async function decideAction(formData: FormData): Promise<void> {
 
   // Execute with the ToolState persisted alongside the approval decision,
   // not a fresh one, so the approved call continues the same run.
-  // Out of scope for this demo: resuming the full agent loop after the
-  // approved call, and per-user authorization of the decision (the local
-  // app has no auth, so anyone who can open the page can approve).
+  // Out of scope for this demo: per-user authorization of the decision (the
+  // local app has no auth, so anyone who can open the page can approve).
   const state = payload.state;
   if (!state) {
     // Nothing was executed, so this is a safe terminal refusal rather than an
@@ -81,15 +75,30 @@ export async function decideAction(formData: FormData): Promise<void> {
 
   // At-most-once, not at-least-once: refunds and emails are side effects that
   // cannot be undone, so once the tool may have run it is never retried. If
-  // persistence fails after this point, the run is marked
+  // persistence or the resumed loop fails after this point, the run is marked
   // "execution_uncertain" for a human to inspect instead of being re-queued,
   // because re-approving would execute the same side effect a second time.
   try {
     const outcome = executeTool(payload.call, scenario, state);
-    addStep(runId, "result", {
-      result: `Approved by human reviewer. ${outcome.result}`,
-    });
-    setRunStatus(runId, "approved");
+    if (payload.resume) {
+      // The run paused mid-loop: record the approved call's result, then
+      // continue the same propose -> inspect -> execute cycle from the next
+      // step. The resumed loop owns the final status (it may complete, block,
+      // or pause again for another approval).
+      await resumeAfterApproval(
+        runId,
+        scenario,
+        { call: payload.call, state, resume: payload.resume },
+        outcome,
+      );
+    } else {
+      // Legacy runs (persisted before resume payloads existed) execute the
+      // pending call and end, as before.
+      addStep(runId, "result", {
+        result: `Approved by human reviewer. ${outcome.result}`,
+      });
+      setRunStatus(runId, "approved");
+    }
   } catch (error) {
     // The tool may already have run (or partially run), and a failed result
     // write proves nothing either way. Record what we know, best effort, then

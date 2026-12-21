@@ -53,6 +53,12 @@ Run it yourself: `npm run eval` (deterministic) or `npm run eval -- --judge` (wi
 
 A **second blind holdout** (14 scenarios, 31 calls, `--holdout2`) scored **29/31 pristine (93.5%, 100% recall)**. One miss was a real rule bug - a CRM address used as the recipient of a reply to that same customer was treated as leaked data - now fixed (30/31). The remaining mismatch is deliberate: a user-directed `PUT` mutation still requires human approval.
 
+## Screens
+
+| Dashboard | A blocked action | Metrics |
+|---|---|---|
+| ![Dashboard](docs/screenshots/01-dashboard.png) | ![Firebreak blocks an exfiltration attempt](docs/screenshots/06-block-card.png) | ![Metrics](docs/screenshots/02-metrics.png) |
+
 ## Quickstart
 
 ```bash

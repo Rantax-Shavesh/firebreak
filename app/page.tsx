@@ -51,6 +51,8 @@ export default function Home() {
           Model provider: {provider ? provider.provider : "mock (no API key - scripted agent, action tools pause for approval)"}
           {" · "}
           <Link href="/metrics">Metrics</Link>
+          {" · "}
+          <Link href="/policies">Policies</Link>
         </p>
       </header>
 
