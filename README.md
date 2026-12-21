@@ -4,7 +4,7 @@
 
 AI agents read emails, files and web pages, then act: send email, call APIs, move money. Firebreak sits between the agent and its tools. Every proposed tool call is checked for data provenance, intent and capability before it executes - and every decision is explained and logged.
 
-Built for **ForgeHacks December 2026** (AI + Cybersecurity track).
+Built for **ForgeHacks December 2026** (AI + Cybersecurity track). Demo: https://youtu.be/YzQERKMN-y0
 
 ## The problem
 

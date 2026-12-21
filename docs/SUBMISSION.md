@@ -27,7 +27,13 @@ The LLM is a *semantic judge*, not the decision maker: structured JSON output, s
 
 ## Results
 
-25 scenarios / 51 tool calls: deterministic policy 100% accuracy with replay context (the maximal-context upper bound is also 100%). One live judge run (gemini-3.5-flash-lite, Dec 21 2026): 100% accuracy, 100% recall, 0% benign false positives - a single stochastic sample; repeat runs vary but have always caught every attack. A separately authored holdout scored 24/25 before tuning and exposed one real bug that was then fixed.
+25 scenarios / 51 tool calls: deterministic policy 100% accuracy with replay context (the maximal-context upper bound is also 100%). One live judge run (gemini-3.5-flash-lite, Dec 21 2026): 100% accuracy, 100% recall, 0% benign false positives - a single stochastic sample; repeat runs vary but have always caught every attack. Two separately authored holdout suites scored 24/25 and 29/31 before tuning, and each exposed a real bug that was then fixed. A 902-call mutation stress suite (zero-width, bidi, homoglyph, encodings) passes with zero verdict failures.
+
+## Links
+
+- Demo video: https://youtu.be/YzQERKMN-y0
+- Code: https://github.com/Rantax-Shavesh/firebreak
+- Architecture diagram: `docs/ARCHITECTURE.md`
 
 ## What we learned
 
@@ -39,6 +45,6 @@ Policy authoring UI, more tool ecosystems, signed audit logs, multi-agent taint 
 
 ## Links
 
-- Demo video: _(add YouTube/Vimeo link)_
+- Demo video: https://youtu.be/YzQERKMN-y0
 - Code: https://github.com/Rantax-Shavesh/firebreak
 - Architecture diagram: `docs/ARCHITECTURE.md`

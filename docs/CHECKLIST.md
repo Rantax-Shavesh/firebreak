@@ -4,12 +4,10 @@ Deadline: **Sunday Dec 27, 2026, 12:00 PM ET** (17:00 UTC / 22:30 IST). Submit e
 
 Repo: https://github.com/Rantax-Shavesh/firebreak (public, pushed)
 
-## 1. Demo video (you're making it yourself)
+## 1. Demo video - DONE
 
-- [ ] Follow `docs/VIDEO-SCRIPT.md` (shot list + voiceover) or your own plan
-- [ ] Show: a scam/injection email, the agent trying to act on it, Firebreak blocking it, one benign action allowed, one approval flow, the metrics page
-- [ ] Upload to YouTube or Vimeo
-- [ ] Copy the video URL: ____________________
+- [x] Recorded, edited and captioned: `docs/demo-final.mp4`
+- [x] Uploaded: https://youtu.be/YzQERKMN-y0
 
 ## 2. Code - DONE
 
@@ -21,10 +19,10 @@ Repo: https://github.com/Rantax-Shavesh/firebreak (public, pushed)
 
 - [x] `docs/screenshots/` - dashboard, metrics, blocked run, benign run, approval run, block card, injection email, approval box, allow card, policies page
 
-## 4. Fill in the submission text
+## 4. Fill in the submission text - DONE
 
-- [ ] Open `docs/SUBMISSION.md` and replace the video placeholder with the real link (send it to me and I'll do it)
-- [ ] Optional final read for tone
+- [x] `docs/SUBMISSION.md` has the video link
+- [x] `docs/DEVPOST.md` has every field ready to paste
 
 ## 5. Submit on Devpost
 
