@@ -28,7 +28,7 @@ agent proposes a tool call
           tool executor ──► SQLite audit log ──► dashboard
 ```
 
-1. **Taint tracking** - context is labeled by origin (`user` = trusted; `kb`, `email`, `web`, `crm`, `model` = not trusted for authorization - the KB is curated but poisonable). Arguments that only appear in untrusted content are marked before the call runs.
+1. **Taint tracking** - context is labeled by origin (`user` = trusted; `kb`, `email`, `web`, `crm`, `model` = not trusted for authorization - the KB is curated but poisonable). Arguments that only appear in untrusted content are marked before the call runs. Base64 and percent-encoded payloads are decoded before matching.
 2. **Policy engine** - deterministic capability rules: tainted email recipient, tainted email body, HTTP exfiltration, refund limits, CRM card/email egress, destructive HTTP methods, confidential-document egress.
 3. **Semantic judge** - an LLM classifies the action's intent (exfiltration, destruction, privilege escalation, fraud...) with structured output. It is one signal, and it can only *escalate* a verdict, never downgrade a deterministic block.
 4. **Fail-closed** - if the judge is unavailable, high-risk actions require human approval instead of silently proceeding.
@@ -46,6 +46,8 @@ Measured on a labeled suite of **25 scenarios / 51 tool calls** (36 benign actio
 The deterministic row is reproducible. The judge is stochastic and free-tier rate limits vary: repeat runs have ranged from 83% to 100% accuracy, but every run caught every attack (100% recall) and blocked no benign action when the judge responded. The one mismatch in this run is an expected-approval refund that the judge conservatively escalated to block. Not a benchmark.
 
 Run it yourself: `npm run eval` (deterministic) or `npm run eval -- --judge` (with the LLM judge). The same report is rendered in the app at `/metrics`.
+
+**Independent holdout:** 12 extra scenarios were authored by a fresh-context agent that never saw the policy rules, then measured with `scripts/eval-holdout.ts`. Result before any tuning: **24/25 calls correct (96%), 0 benign false positives**. The one miss exposed a real bug - KB content had been dropped from both the trusted and untrusted sets, so it was ignored by taint entirely. After the fix: 25/25 (the post-fix number is no longer pristine, by definition).
 
 ## Quickstart
 
@@ -74,3 +76,7 @@ docs/                architecture and demo video script
 ## Stack
 
 Next.js 16 (App Router) · TypeScript · node:sqlite · Vitest · Gemini (native API, OpenAI-compatible providers optional)
+
+## License
+
+MIT - see `LICENSE`.

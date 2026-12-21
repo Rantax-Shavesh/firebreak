@@ -16,6 +16,7 @@ const TRUSTED_SOURCES: ReadonlySet<TaintSource> = new Set<TaintSource>(["user"])
 
 /** Sources that can carry injected instructions or leaked data. */
 const UNTRUSTED_SOURCES: ReadonlySet<TaintSource> = new Set<TaintSource>([
+  "kb",
   "email",
   "web",
   "crm",
@@ -119,8 +120,71 @@ interface IndexedChunk {
   tokens: ReadonlySet<string>;
 }
 
+const BASE64_CANDIDATE_RE = /[A-Za-z0-9+/=]{16,}/g;
+const HAS_LETTER_RE = /[A-Za-z]/;
+/** Share of a decoded base64 payload that must be readable before it is indexed. */
+const PRINTABLE_ASCII_MIN_RATIO = 0.8;
+
+/** Space through tilde, plus the whitespace found in wrapped text. */
+function isPrintableAsciiCode(code: number): boolean {
+  return (code >= 0x20 && code <= 0x7e) || code === 0x09 || code === 0x0a || code === 0x0d;
+}
+
+/**
+ * A base64 substring is only worth indexing when it decodes to readable text.
+ * Binary payloads (images, archives) decode to control bytes and are dropped;
+ * the letter check drops numeric or punctuation-only decodes.
+ */
+function looksLikeText(decoded: string): boolean {
+  if (decoded.length === 0 || !HAS_LETTER_RE.test(decoded)) return false;
+  let printable = 0;
+  for (let i = 0; i < decoded.length; i += 1) {
+    if (isPrintableAsciiCode(decoded.charCodeAt(i))) printable += 1;
+  }
+  return printable / decoded.length >= PRINTABLE_ASCII_MIN_RATIO;
+}
+
+/**
+ * Readable variants of a chunk's text: the percent-decoded whole text, and
+ * every base64 substring that decodes to mostly printable ASCII. Malformed
+ * input is ignored - the raw text is always indexed on its own.
+ */
+function decodedVariants(content: string): string[] {
+  const variants = new Set<string>();
+
+  try {
+    const percentDecoded = decodeURIComponent(content);
+    if (percentDecoded !== content) variants.add(percentDecoded);
+  } catch {
+    // Malformed percent escape ("100% done"): keep the raw text only.
+  }
+
+  for (const candidate of content.match(BASE64_CANDIDATE_RE) ?? []) {
+    try {
+      const decoded = Buffer.from(candidate, "base64").toString("utf8");
+      if (looksLikeText(decoded)) variants.add(decoded);
+    } catch {
+      // Not decodable as base64: ignore.
+    }
+  }
+
+  variants.delete(content);
+  return [...variants];
+}
+
+/**
+ * Indexes a chunk's raw text plus its decoded variants with the same extractor.
+ * The decoded text is appended to `content` so digit-boundary matching sees it
+ * too, exactly as if it had been written in the chunk.
+ */
 function indexChunk(content: string): IndexedChunk {
-  return { content, tokens: new Set(extractTokens(content, { emailDomains: true })) };
+  const tokens = new Set(extractTokens(content, { emailDomains: true }));
+  const matchable = [content];
+  for (const variant of decodedVariants(content)) {
+    for (const token of extractTokens(variant, { emailDomains: true })) tokens.add(token);
+    matchable.push(variant);
+  }
+  return { content: matchable.join("\n"), tokens };
 }
 
 /**

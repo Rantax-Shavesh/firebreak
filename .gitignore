@@ -7,5 +7,6 @@ out/
 !.env.example
 data/*.db
 data/*.db-*
+docs/demo*.mp4
 *.tsbuildinfo
 .video/
