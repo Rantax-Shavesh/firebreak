@@ -4,7 +4,19 @@
 
 AI agents read emails, files and web pages, then act: send email, call APIs, move money. Firebreak sits between the agent and its tools. Every proposed tool call is checked for data provenance, intent and capability before it executes - and every decision is explained and logged.
 
-Built for **ForgeHacks December 2026** (AI + Cybersecurity track). Demo: https://youtu.be/YzQERKMN-y0
+Built for **ForgeHacks December 2026** (AI + Cybersecurity track).
+
+## Try it
+
+- **Watch the demo (2 min):** https://youtu.be/YzQERKMN-y0
+- **Run it locally** - two commands, no API key needed:
+
+```bash
+npm install
+npm run dev
+```
+
+Then open the URL Next.js prints (`http://localhost:3000` by default - it is not a live site, only your own local server). Full details in [Quickstart](#quickstart).
 
 ## The problem
 
@@ -71,7 +83,7 @@ npm run dev            # starts on http://localhost:3005 (Next prints the URL)
 
 If port 3000 is already taken, Next.js prints the port it chose - or pick one yourself: `npm run dev -- -p 3005`. For a production build: `npm run build` then `npm start`.
 
-Open the printed URL (default http://localhost:3000): pick any scenario, run it, and watch the trace. Without an API key the app still runs: the agent replays scripted actions and the judge is skipped, so action tools (send_email, http_request, issue_refund) pause for human approval instead of auto-running (fail-closed).
+Open the printed URL (default `http://localhost:3000`): pick any scenario, run it, and watch the trace. Without an API key the app still runs: the agent replays scripted actions and the judge is skipped, so action tools (send_email, http_request, issue_refund) pause for human approval instead of auto-running (fail-closed).
 
 Requires Node.js >= 22.13 (the audit store uses `node:sqlite`).
 
