@@ -1,4 +1,4 @@
-export type LlmProvider = "gemini" | "groq" | "openrouter" | "mock";
+export type LlmProvider = "gemini" | "groq" | "nvidia" | "openrouter" | "mock";
 
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
@@ -27,6 +27,14 @@ export function providerConfig(): ProviderConfig | null {
       baseUrl: "https://api.groq.com/openai/v1",
       apiKey: process.env.GROQ_API_KEY,
       model: process.env.GROQ_MODEL ?? "openai/gpt-oss-120b",
+    };
+  }
+  if (process.env.NVIDIA_API_KEY && process.env.NVIDIA_MODEL) {
+    return {
+      provider: "nvidia",
+      baseUrl: "https://integrate.api.nvidia.com/v1",
+      apiKey: process.env.NVIDIA_API_KEY,
+      model: process.env.NVIDIA_MODEL,
     };
   }
   if (process.env.OPENROUTER_API_KEY) {
