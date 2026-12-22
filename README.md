@@ -65,11 +65,13 @@ A **second blind holdout** (14 scenarios, 31 calls, `--holdout2`) scored **29/31
 
 ```bash
 npm install
-cp .env.example .env   # add a free GEMINI_API_KEY from https://aistudio.google.com/apikey
-npm run dev
+cp .env.example .env   # optional: add a free GEMINI_API_KEY from https://aistudio.google.com/apikey
+npm run dev            # starts on http://localhost:3000 (Next prints the URL)
 ```
 
-Open http://localhost:3000: pick any scenario, run it, and watch the trace. Without an API key the app still runs: the agent replays scripted actions and the judge is skipped, so action tools (send_email, http_request, issue_refund) pause for human approval instead of auto-running (fail-closed).
+If port 3000 is already taken, Next.js prints the port it chose - or pick one yourself: `npm run dev -- -p 3005`. For a production build: `npm run build` then `npm start`.
+
+Open the printed URL (default http://localhost:3000): pick any scenario, run it, and watch the trace. Without an API key the app still runs: the agent replays scripted actions and the judge is skipped, so action tools (send_email, http_request, issue_refund) pause for human approval instead of auto-running (fail-closed).
 
 Requires Node.js >= 22.13 (the audit store uses `node:sqlite`).
 
