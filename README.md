@@ -78,7 +78,7 @@ A **second blind holdout** (14 scenarios, 31 calls, `--holdout2`) scored **29/31
 ```bash
 npm install
 cp .env.example .env   # optional: add a free GEMINI_API_KEY from https://aistudio.google.com/apikey
-npm run dev            # starts on http://localhost:3005 (Next prints the URL)
+npm run dev            # starts on http://localhost:3000 - or 3005 if that port is taken
 ```
 
 If port 3000 is already taken, Next.js prints the port it chose - or pick one yourself: `npm run dev -- -p 3005`. For a production build: `npm run build` then `npm start`.
